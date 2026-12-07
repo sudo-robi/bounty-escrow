@@ -16,8 +16,9 @@ import { privateKeyToAccount } from "viem/accounts";
 dotenv.config();
 
 const PORT = Number(process.env.PORT || 4001);
-const RPC_URL = process.env.RPC_URL || "http://127.0.0.1:8545";
-const CHAIN_ID = Number(process.env.CHAIN_ID || 31337);
+const RPC_URL = process.env.RPC_URL || "https://rpc-test.qday.info";
+const CHAIN_ID = Number(process.env.CHAIN_ID || 44005);
+const TUSD8_ADDRESS = (process.env.TUSD8_ADDRESS || "0x456569838f1d43009A91ebA4263147Afd7233483") as `0x${string}`;
 const ESCROW_ADDRESS = process.env.ESCROW_ADDRESS as `0x${string}`;
 const VERIFIER_PRIVATE_KEY = process.env.VERIFIER_PRIVATE_KEY as `0x${string}`;
 const GITHUB_WEBHOOK_SECRET = process.env.GITHUB_WEBHOOK_SECRET || "";
@@ -186,6 +187,12 @@ app.post("/webhook/github", async (req: any, res: Response) => {
     const account = privateKeyToAccount(VERIFIER_PRIVATE_KEY);
     const transport = http(RPC_URL);
     const publicClient = createPublicClient({ transport });
+    const actualChainId = await publicClient.getChainId();
+    if (actualChainId !== CHAIN_ID) {
+      return res.status(500).json({
+        error: `Chain ID mismatch: expected ${CHAIN_ID}, got ${actualChainId}`,
+      });
+    }
     const walletClient = createWalletClient({ account, transport });
 
     const bounty: any = await publicClient.readContract({

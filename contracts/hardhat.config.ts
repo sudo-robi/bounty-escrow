@@ -8,6 +8,7 @@ const config: HardhatUserConfig = {
   solidity: {
     version: "0.8.24",
     settings: {
+      evmVersion: "shanghai",
       optimizer: {
         enabled: true,
         runs: 200,
@@ -20,8 +21,8 @@ const config: HardhatUserConfig = {
       chainId: 31337,
     },
     aevum: {
-      url: process.env.AEVUM_RPC_URL || "https://rpc-aevum.qday.io",
-      chainId: Number(process.env.AEVUM_CHAIN_ID || 4401),
+      url: process.env.AEVUM_RPC_URL || "https://rpc-test.qday.info",
+      chainId: Number(process.env.AEVUM_CHAIN_ID || 44005),
       accounts: process.env.DEPLOYER_PRIVATE_KEY
         ? [process.env.DEPLOYER_PRIVATE_KEY]
         : [],

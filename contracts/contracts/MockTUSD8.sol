@@ -11,7 +11,7 @@ contract MockTUSD8 is ERC20 {
     constructor() ERC20("Test USD8", "tUSD8") {}
 
     function decimals() public pure override returns (uint8) {
-        return 8;
+        return 6;
     }
 
     function mint(address to, uint256 amount) external {

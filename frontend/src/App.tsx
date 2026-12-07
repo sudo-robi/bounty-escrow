@@ -11,9 +11,10 @@ import {
 } from "viem";
 import { ERC20_ABI, ESCROW_ABI, STATE_LABELS } from "./abi";
 
-const DEFAULT_RPC = import.meta.env.VITE_RPC_URL || "http://127.0.0.1:8545";
+const DEFAULT_RPC = import.meta.env.VITE_RPC_URL || "https://rpc-test.qday.info";
+const EXPECTED_CHAIN_ID = Number(import.meta.env.VITE_CHAIN_ID || 44005);
 const DEFAULT_ESCROW = (import.meta.env.VITE_ESCROW_ADDRESS || "") as `0x${string}`;
-const DEFAULT_TOKEN = (import.meta.env.VITE_TUSD8_ADDRESS || "") as `0x${string}`;
+const DEFAULT_TOKEN = (import.meta.env.VITE_TUSD8_ADDRESS || "0x456569838f1d43009A91ebA4263147Afd7233483") as `0x${string}`;
 
 export default function App() {
   const [account, setAccount] = useState<`0x${string}` | null>(null);
@@ -48,10 +49,15 @@ export default function App() {
     setStatus(`Connected: ${addr}`);
   }
 
-  function getWalletClient() {
+  async function getWalletClient() {
     const eth = (window as any).ethereum;
     if (!eth || !account) throw new Error("Connect wallet first");
-    return createWalletClient({ account, transport: custom(eth) });
+    const wc = createWalletClient({ account, transport: custom(eth) });
+    const chainId = await wc.getChainId();
+    if (chainId !== EXPECTED_CHAIN_ID) {
+      throw new Error(`Wrong network: expected Chain ID ${EXPECTED_CHAIN_ID}, got ${chainId}`);
+    }
+    return wc;
   }
 
   async function loadBounty() {
@@ -78,7 +84,7 @@ export default function App() {
         }),
       ]);
       setBounties(list as any[]);
-      setCollectedFees(formatUnits(fees as bigint, 8));
+      setCollectedFees(formatUnits(fees as bigint, 6));
       setStatus(`Loaded bounty #${bountyIdInput}`);
     } catch (e: any) {
       setStatus(`Load error: ${e.shortMessage || e.message}`);
@@ -87,11 +93,11 @@ export default function App() {
 
   async function handleCreateAndFund() {
     try {
-      const wc = getWalletClient();
+      const wc = await getWalletClient();
       const expiry = BigInt(Math.floor(Date.now() / 1000) + 7 * 86400);
       const challengeWindow = 60n;
       const repoHash = keccak256(toHex(repo));
-      const amt = parseUnits(amountStr, 8);
+      const amt = parseUnits(amountStr, 6);
 
       setStatus("Creating bounty...");
       const tx1 = await wc.writeContract({
@@ -150,7 +156,7 @@ export default function App() {
 
   async function handleSubmitWork() {
     try {
-      const wc = getWalletClient();
+      const wc = await getWalletClient();
       const tx = await wc.writeContract({
         chain: null,
         address: escrowAddress as `0x${string}`,
@@ -168,7 +174,7 @@ export default function App() {
 
   async function handleRevokeVerifier() {
     try {
-      const wc = getWalletClient();
+      const wc = await getWalletClient();
       const tx = await wc.writeContract({
         chain: null,
         address: escrowAddress as `0x${string}`,
@@ -186,7 +192,7 @@ export default function App() {
 
   async function handleFinalize() {
     try {
-      const wc = getWalletClient();
+      const wc = await getWalletClient();
       const tx = await wc.writeContract({
         chain: null,
         address: escrowAddress as `0x${string}`,
@@ -204,7 +210,7 @@ export default function App() {
 
   async function handleApproveAndPay() {
     try {
-      const wc = getWalletClient();
+      const wc = await getWalletClient();
       const tx = await wc.writeContract({
         chain: null,
         address: escrowAddress as `0x${string}`,
@@ -222,7 +228,7 @@ export default function App() {
 
   async function handleDispute() {
     try {
-      const wc = getWalletClient();
+      const wc = await getWalletClient();
       const tx = await wc.writeContract({
         chain: null,
         address: escrowAddress as `0x${string}`,
@@ -240,7 +246,7 @@ export default function App() {
 
   async function handleClaimRefund() {
     try {
-      const wc = getWalletClient();
+      const wc = await getWalletClient();
       const tx = await wc.writeContract({
         chain: null,
         address: escrowAddress as `0x${string}`,
@@ -314,7 +320,7 @@ export default function App() {
           <div style={{ background: "#0d1117", padding: 14, borderRadius: 8, fontSize: 13, lineHeight: 1.6 }}>
             <div><strong>Title:</strong> {bountyData.title}</div>
             <div><strong>State:</strong> <span style={{ color: "#58a6ff" }}>{STATE_LABELS[bountyData.state]}</span></div>
-            <div><strong>Escrowed:</strong> {formatUnits(bountyData.amount, 8)} tUSD8</div>
+            <div><strong>Escrowed:</strong> {formatUnits(bountyData.amount, 6)} tUSD8</div>
             <div><strong>Verifier:</strong> {bountyData.policy.verifier} (Revoked: {String(bountyData.policy.revoked)})</div>
             <div><strong>Latest Evidence Hash:</strong> {bountyData.latestEvidence.evidenceHash}</div>
           </div>
@@ -328,7 +334,7 @@ export default function App() {
             {bounties.map((b: any) => (
               <div key={b.id.toString()} style={{ display: "flex", justifyContent: "space-between", background: "#0d1117", padding: 10, borderRadius: 6, fontSize: 13 }}>
                 <span>#{b.id.toString()} — {b.title}</span>
-                <span>{formatUnits(b.amount, 8)} tUSD8 · <strong style={{ color: "#58a6ff" }}>{STATE_LABELS[b.state]}</strong></span>
+                <span>{formatUnits(b.amount, 6)} tUSD8 · <strong style={{ color: "#58a6ff" }}>{STATE_LABELS[b.state]}</strong></span>
               </div>
             ))}
           </div>

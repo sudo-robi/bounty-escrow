@@ -16,7 +16,7 @@ describe("BountyEscrow", function () {
       feeBps,
     ]);
 
-    const amount = parseUnits("500", 8); // 500 tUSD8
+    const amount = parseUnits("500", 6); // 500 tUSD8 (6 decimals)
     await token.write.mint([creator.account.address, amount * 10n]);
     await token.write.approve([escrow.address, amount * 10n], {
       account: creator.account,
@@ -127,7 +127,7 @@ describe("BountyEscrow", function () {
     );
     await escrow.write.fundBounty([1n, amount], { account: creator.account });
 
-    const maxPayout = parseUnits("250", 8);
+    const maxPayout = parseUnits("250", 6);
     await escrow.write.authorizeVerifier(
       [1n, verifier.account.address, maxPayout, bountyExpiry],
       { account: creator.account }
@@ -240,6 +240,18 @@ describe("BountyEscrow", function () {
     });
 
     expect(await token.read.balanceOf([contributor.account.address])).to.equal(half);
+  });
+
+  it("enforces 6-decimal tUSD8 and rejects invalid feeBps", async function () {
+    const { token, arbitrator } = await deployFixture();
+    expect(await token.read.decimals()).to.equal(6);
+    await expect(
+      hre.viem.deployContract("BountyEscrow", [
+        token.address,
+        arbitrator.account.address,
+        1500n, // > MAX_FEE_BPS (1000)
+      ])
+    ).to.be.rejected;
   });
 
   it("allows creator to claim refund after bounty expiry", async function () {
