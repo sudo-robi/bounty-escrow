@@ -33,8 +33,20 @@ const ESCROW_ABI = parseAbi([
   "function feeRecipient() external view returns (address)",
 ]);
 
+type JobState =
+  | "Received"
+  | "Authenticated"
+  | "Validated"
+  | "Queued"
+  | "Processing"
+  | "Attested"
+  | "TransactionPending"
+  | "Confirmed"
+  | "Retryable"
+  | "PermanentlyFailed";
+
 interface DbState {
-  deliveries: Record<string, { processedAt: string; bountyId: string }>;
+  deliveries: Record<string, { processedAt: string; bountyId: string; state: JobState }>;
   verifications: Array<{
     bountyId: string;
     repo: string;
@@ -43,6 +55,8 @@ interface DbState {
     evidenceHash: string;
     passed: boolean;
     txHash: string;
+    state: JobState;
+    blockNumber?: string;
     timestamp: string;
   }>;
 }
@@ -250,13 +264,50 @@ app.post("/webhook/github", async (req: any, res: Response) => {
       ],
     });
 
-    return res.json({
-      txHash,
+    const receipt = await publicClient.waitForTransactionReceipt({
+      hash: txHash,
+      confirmations: 1,
+    });
+    if (receipt.status !== "success") {
+      return res.status(500).json({
+        error: "Transaction reverted on-chain",
+        txHash,
+        state: "PermanentlyFailed",
+      });
+    }
+
+    const updatedBounty: any = await publicClient.readContract({
+      address: ESCROW_ADDRESS,
+      abi: ESCROW_ABI,
+      functionName: "getBounty",
+      args: [bountyId],
+    });
+
+    const record = {
       bountyId: bountyId.toString(),
+      repo: repoFullName,
       prNumber,
       commitSha,
       evidenceHash,
       passed,
+      txHash,
+      state: "Confirmed" as JobState,
+      blockNumber: receipt.blockNumber.toString(),
+      timestamp: new Date().toISOString(),
+    };
+    if (deliveryId) {
+      db.deliveries[deliveryId] = {
+        processedAt: record.timestamp,
+        bountyId: record.bountyId,
+        state: "Confirmed",
+      };
+    }
+    db.verifications.push(record);
+    saveDb(db);
+
+    return res.json({
+      ...record,
+      onChainState: updatedBounty.state,
       payoutAmount: payoutAmount.toString(),
     });
   } catch (err: any) {
@@ -330,6 +381,13 @@ app.get("/api/admin/stats", async (_req: Request, res: Response) => {
   }
 });
 
-app.listen(PORT, () => {
-  console.log(`BountyEscrow Verifier listening on :${PORT}`);
+const server = app.listen(PORT, () => {
+  console.log(JSON.stringify({ level: "info", msg: "BountyEscrow Verifier listening", port: PORT, chainId: CHAIN_ID }));
 });
+
+function shutdown(signal: string) {
+  console.log(JSON.stringify({ level: "info", msg: "Shutting down", signal }));
+  server.close(() => process.exit(0));
+}
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));
