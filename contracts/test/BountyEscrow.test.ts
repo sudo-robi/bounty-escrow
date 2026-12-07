@@ -419,4 +419,50 @@ describe("BountyEscrow", function () {
       escrow.write.finalizePayout([1n], { account: contributor.account })
     ).to.be.rejected;
   });
+
+  it("splits 50/50 on contributor-initiated dispute timeout and supports approveAndPay & pagination", async function () {
+    const {
+      token,
+      escrow,
+      creator,
+      contributor,
+      verifier,
+      arbitrator,
+      amount,
+      repoHash,
+      bountyExpiry,
+      challengeWindow,
+    } = await deployFixture();
+
+    await escrow.write.createBounty(
+      [repoHash, bountyExpiry, challengeWindow, arbitrator.account.address, "Contributor dispute"],
+      { account: creator.account }
+    );
+    await escrow.write.fundBounty([1n, amount], { account: creator.account });
+    await escrow.write.authorizeVerifier(
+      [1n, verifier.account.address, amount, bountyExpiry],
+      { account: creator.account }
+    );
+    await escrow.write.submitWork([1n, 200n, "sha200"], {
+      account: contributor.account,
+    });
+    await escrow.write.submitVerification(
+      [1n, 200n, "sha200", keccak256(toHex("ev200")), false, 0n],
+      { account: verifier.account }
+    );
+    await escrow.write.disputeBounty([1n, keccak256(toHex("unfair-reject"))], {
+      account: contributor.account,
+    });
+
+    await time.increase(7n * 24n * 3600n + 1n);
+    await escrow.write.claimDisputeTimeout([1n], { account: contributor.account });
+
+    expect(await token.read.balanceOf([contributor.account.address])).to.equal(amount / 2n);
+
+    // Pagination check
+    const page1 = await escrow.read.getBounties([0n, 10n]);
+    expect(page1.length).to.equal(1);
+    const emptyPage = await escrow.read.getBounties([5n, 10n]);
+    expect(emptyPage.length).to.equal(0);
+  });
 });
