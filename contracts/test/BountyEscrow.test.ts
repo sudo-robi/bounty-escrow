@@ -186,10 +186,7 @@ describe("BountyEscrow", function () {
       { account: verifier.account }
     );
 
-    // Re-submit same PR/commit/evidenceHash -> must revert
-    await escrow.write.submitWork([1n, 10n, "sha10"], {
-      account: contributor.account,
-    });
+    // Re-submit same attestation on the same submission -> must revert
     await expect(
       escrow.write.submitVerification(
         [1n, 10n, "sha10", evidenceHash, false, 0n],
@@ -279,5 +276,48 @@ describe("BountyEscrow", function () {
 
     const balAfter = await token.read.balanceOf([creator.account.address]);
     expect(balAfter).to.equal(balBefore);
+  });
+
+  it("rejects mismatched PR/commit verification and supports cancelBounty", async function () {
+    const {
+      escrow,
+      creator,
+      contributor,
+      verifier,
+      arbitrator,
+      amount,
+      repoHash,
+      bountyExpiry,
+      challengeWindow,
+    } = await deployFixture();
+
+    await escrow.write.createBounty(
+      [repoHash, bountyExpiry, challengeWindow, arbitrator.account.address, "Cancelable"],
+      { account: creator.account }
+    );
+    await escrow.write.cancelBounty([1n], { account: creator.account });
+    await expect(
+      escrow.write.fundBounty([1n, amount], { account: creator.account })
+    ).to.be.rejected;
+
+    await escrow.write.createBounty(
+      [repoHash, bountyExpiry, challengeWindow, arbitrator.account.address, "Binding test"],
+      { account: creator.account }
+    );
+    await escrow.write.fundBounty([2n, amount], { account: creator.account });
+    await escrow.write.authorizeVerifier(
+      [2n, verifier.account.address, amount, bountyExpiry],
+      { account: creator.account }
+    );
+    await escrow.write.submitWork([2n, 55n, "correctsha"], {
+      account: contributor.account,
+    });
+
+    await expect(
+      escrow.write.submitVerification(
+        [2n, 55n, "wrongsha", keccak256(toHex("ev")), true, amount],
+        { account: verifier.account }
+      )
+    ).to.be.rejected;
   });
 });

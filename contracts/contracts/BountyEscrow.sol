@@ -24,14 +24,23 @@ contract BountyEscrow is ReentrancyGuard {
         Paid,
         Expired,
         Disputed,
-        Refunded
+        Refunded,
+        Cancelled
     }
 
     struct VerifierPolicy {
         address verifier;
         uint256 maxPayout;
         uint256 expiry;
+        uint256 policyVersion;
         bool revoked;
+    }
+
+    struct SubmissionRecord {
+        uint256 prNumber;
+        string commitSha;
+        uint256 submittedAt;
+        uint256 revision;
     }
 
     struct EvidenceRecord {
@@ -57,6 +66,7 @@ contract BountyEscrow is ReentrancyGuard {
         string title;
         BountyState state;
         VerifierPolicy policy;
+        SubmissionRecord submission;
         EvidenceRecord latestEvidence;
     }
 
@@ -150,6 +160,11 @@ contract BountyEscrow is ReentrancyGuard {
         uint256 amount
     );
 
+    event BountyCancelled(
+        uint256 indexed bountyId,
+        address indexed creator
+    );
+
     error InvalidAddress();
     error InvalidAmount();
     error InvalidExpiry();
@@ -163,6 +178,9 @@ contract BountyEscrow is ReentrancyGuard {
     error ChallengeWindowElapsed(uint256 deadline);
     error BountyNotExpired(uint256 expiry);
     error InvalidFeeBps(uint256 feeBps);
+    error InvalidMetadata();
+    error FeeOnTransferNotSupported();
+    error SubmissionMismatch();
 
     constructor(address _token, address _feeRecipient, uint256 _feeBps) {
         if (_token == address(0) || _feeRecipient == address(0)) {
@@ -184,7 +202,10 @@ contract BountyEscrow is ReentrancyGuard {
         address arbitrator,
         string calldata title
     ) external returns (uint256 bountyId) {
+        if (repoHash == bytes32(0)) revert InvalidMetadata();
+        if (bytes(title).length == 0 || bytes(title).length > 160) revert InvalidMetadata();
         if (bountyExpiry <= block.timestamp) revert InvalidExpiry();
+        if (challengeWindow > 30 days) revert InvalidExpiry();
         if (arbitrator == address(0)) revert InvalidAddress();
 
         bountyId = nextBountyId++;
@@ -220,11 +241,14 @@ contract BountyEscrow is ReentrancyGuard {
         if (amount == 0) revert InvalidAmount();
         if (block.timestamp >= b.bountyExpiry) revert InvalidExpiry();
 
-        b.amount = amount;
-        b.state = BountyState.Funded;
-
+        uint256 balBefore = token.balanceOf(address(this));
         token.safeTransferFrom(msg.sender, address(this), amount);
-        emit BountyFunded(bountyId, msg.sender, amount);
+        uint256 received = token.balanceOf(address(this)) - balBefore;
+        if (received != amount) revert FeeOnTransferNotSupported();
+
+        b.amount = received;
+        b.state = BountyState.Funded;
+        emit BountyFunded(bountyId, msg.sender, received);
     }
 
     /**
@@ -246,10 +270,19 @@ contract BountyEscrow is ReentrancyGuard {
             revert InvalidAmount();
         }
 
+        if (
+            b.state != BountyState.Created &&
+            b.state != BountyState.Funded &&
+            b.state != BountyState.Submitted &&
+            b.state != BountyState.Rejected
+        ) {
+            revert InvalidState(b.state, BountyState.Funded);
+        }
         b.policy = VerifierPolicy({
             verifier: verifier,
             maxPayout: maxPayout,
             expiry: verifierExpiry,
+            policyVersion: b.policy.policyVersion + 1,
             revoked: false
         });
 
@@ -282,7 +315,15 @@ contract BountyEscrow is ReentrancyGuard {
         }
         if (block.timestamp >= b.bountyExpiry) revert InvalidExpiry();
 
+        if (prNumber == 0 || bytes(commitSha).length == 0) revert InvalidMetadata();
+
         b.contributor = msg.sender;
+        b.submission = SubmissionRecord({
+            prNumber: prNumber,
+            commitSha: commitSha,
+            submittedAt: block.timestamp,
+            revision: b.submission.revision + 1
+        });
         b.state = BountyState.Submitted;
 
         emit SubmissionRecorded(bountyId, msg.sender, prNumber, commitSha);
@@ -322,9 +363,25 @@ contract BountyEscrow is ReentrancyGuard {
             revert InvalidState(b.state, BountyState.Verifying);
         }
         if (b.contributor == address(0)) revert InvalidAddress();
+        if (
+            prNumber != b.submission.prNumber ||
+            keccak256(bytes(commitSha)) != keccak256(bytes(b.submission.commitSha))
+        ) {
+            revert SubmissionMismatch();
+        }
 
         bytes32 attestationId = keccak256(
-            abi.encode(bountyId, prNumber, commitSha, evidenceHash)
+            abi.encode(
+                block.chainid,
+                address(this),
+                bountyId,
+                b.submission.revision,
+                b.repoHash,
+                prNumber,
+                commitSha,
+                evidenceHash,
+                b.policy.policyVersion
+            )
         );
         if (usedAttestations[attestationId]) {
             revert DuplicateAttestation(attestationId);
@@ -520,9 +577,19 @@ contract BountyEscrow is ReentrancyGuard {
         }
     }
 
+    function cancelBounty(uint256 bountyId) external {
+        Bounty storage b = _bounties[bountyId];
+        if (msg.sender != b.creator) revert Unauthorized();
+        if (b.state != BountyState.Created) {
+            revert InvalidState(b.state, BountyState.Created);
+        }
+        b.state = BountyState.Cancelled;
+        emit BountyCancelled(bountyId, msg.sender);
+    }
+
     function _requireActiveVerifier(Bounty storage b) internal view {
         if (msg.sender != b.policy.verifier) revert Unauthorized();
         if (b.policy.revoked) revert VerifierIsRevoked();
-        if (block.timestamp > b.policy.expiry) revert VerifierExpired();
+        if (block.timestamp >= b.policy.expiry) revert VerifierExpired();
     }
 }
