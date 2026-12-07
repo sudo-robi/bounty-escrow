@@ -43,8 +43,8 @@ Save the printed **`BountyEscrow` address**.
 cd verifier
 npm install
 PORT=4001 \
-RPC_URL="https://rpc-aevum.qday.io" \
-CHAIN_ID=4401 \
+RPC_URL="https://rpc-test.qday.info" \
+CHAIN_ID=44005 \
 ESCROW_ADDRESS="0xDEPLOYED_ESCROW_ADDRESS" \
 VERIFIER_PRIVATE_KEY="0xVERIFIER_PRIVATE_KEY" \
 GITHUB_WEBHOOK_SECRET="your-webhook-secret" \
@@ -57,9 +57,9 @@ Configure your GitHub repo webhook to point to `https://<your-verifier-host>/web
 ```bash
 cd frontend
 npm install
-VITE_RPC_URL="https://rpc-aevum.qday.io" \
+VITE_RPC_URL="https://rpc-test.qday.info" \
 VITE_ESCROW_ADDRESS="0xDEPLOYED_ESCROW_ADDRESS" \
-VITE_TUSD8_ADDRESS="0xAevum_tUSD8_Address" \
+VITE_TUSD8_ADDRESS="0x456569838f1d43009A91ebA4263147Afd7233483" \
 npm run build
 ```
 Serve `frontend/dist/` on Vercel, Netlify, or Cloudflare Pages (or run `npm run dev` locally).

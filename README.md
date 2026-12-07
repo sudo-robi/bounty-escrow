@@ -65,8 +65,8 @@ npx hardhat run scripts/deploy.ts --network aevum
 cd verifier
 npm install
 PORT=4001 \
-RPC_URL="https://rpc-aevum.qday.io" \
-CHAIN_ID=4401 \
+RPC_URL="https://rpc-test.qday.info" \
+CHAIN_ID=44005 \
 ESCROW_ADDRESS="0x..." \
 VERIFIER_PRIVATE_KEY="0x..." \
 GITHUB_WEBHOOK_SECRET="your-secret" \
@@ -78,8 +78,8 @@ npm start
 ```bash
 cd frontend
 npm install
-VITE_RPC_URL="https://rpc-aevum.qday.io" \
+VITE_RPC_URL="https://rpc-test.qday.info" \
 VITE_ESCROW_ADDRESS="0x..." \
-VITE_TUSD8_ADDRESS="0x..." \
+VITE_TUSD8_ADDRESS="0x456569838f1d43009A91ebA4263147Afd7233483" \
 npm run dev
 ```
