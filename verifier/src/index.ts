@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import express, { Request, Response } from "express";
 import dotenv from "dotenv";
 import {
@@ -45,34 +46,44 @@ type JobState =
   | "Retryable"
   | "PermanentlyFailed";
 
-interface DbState {
-  deliveries: Record<string, { processedAt: string; bountyId: string; state: JobState }>;
-  verifications: Array<{
-    bountyId: string;
-    repo: string;
-    prNumber: number;
-    commitSha: string;
-    evidenceHash: string;
-    passed: boolean;
-    txHash: string;
-    state: JobState;
-    blockNumber?: string;
-    timestamp: string;
-  }>;
-}
+const DB_PATH = path.resolve(process.cwd(), "data/verifier.db");
+fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+const sqlite = new DatabaseSync(DB_PATH);
+sqlite.exec(`
+  CREATE TABLE IF NOT EXISTS deliveries (
+    delivery_id TEXT PRIMARY KEY,
+    bounty_id TEXT,
+    state TEXT NOT NULL,
+    processed_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS verifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bounty_id TEXT NOT NULL,
+    repo TEXT NOT NULL,
+    pr_number INTEGER NOT NULL,
+    commit_sha TEXT NOT NULL,
+    evidence_hash TEXT NOT NULL,
+    passed INTEGER NOT NULL,
+    tx_hash TEXT NOT NULL,
+    state TEXT NOT NULL,
+    block_number TEXT,
+    timestamp TEXT NOT NULL
+  );
+`);
 
-const DB_PATH = path.resolve(process.cwd(), "data/db.json");
-
-function loadDb(): DbState {
-  if (!fs.existsSync(DB_PATH)) {
-    return { deliveries: {}, verifications: [] };
+async function fetchAllOnChainBounties(publicClient: any): Promise<any[]> {
+  const all: any[] = [];
+  for (let offset = 0n; ; offset += 100n) {
+    const batch: any = await publicClient.readContract({
+      address: ESCROW_ADDRESS,
+      abi: ESCROW_ABI,
+      functionName: "getBounties",
+      args: [offset, 100n],
+    });
+    all.push(...batch);
+    if (batch.length < 100) break;
   }
-  return JSON.parse(fs.readFileSync(DB_PATH, "utf8"));
-}
-
-function saveDb(db: DbState) {
-  fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
-  fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2));
+  return all;
 }
 
 function verifyGitHubSignature(
@@ -154,23 +165,60 @@ app.post("/webhook/github", async (req: any, res: Response) => {
 
     const repoFullName: string = payload.repository?.full_name;
     const runId: number = payload.workflow_run?.id;
-    const prNumber: number | undefined =
-      payload.workflow_run?.pull_requests?.[0]?.number;
     const deliveryId = req.header("x-github-delivery");
 
-    if (!repoFullName || !runId || !prNumber) {
-      return res.status(400).json({ error: "Missing repo, runId, or prNumber in workflow_run" });
+    if (!repoFullName || !runId) {
+      return res.status(400).json({ error: "Missing repo or runId in workflow_run" });
     }
 
-    const db = loadDb();
-    if (deliveryId && db.deliveries[deliveryId]) {
-      return res.status(200).json({ deduplicated: true, deliveryId });
+    if (deliveryId) {
+      const claim = sqlite
+        .prepare(
+          "INSERT OR IGNORE INTO deliveries (delivery_id, bounty_id, state, processed_at) VALUES (?, ?, ?, ?)"
+        )
+        .run(deliveryId, "", "Processing", new Date().toISOString());
+      if (claim.changes === 0) {
+        return res.status(200).json({ deduplicated: true, deliveryId });
+      }
     }
 
-    // Independent GitHub API verification + paginated PR file inspection
+    // Independent GitHub API verification
     const runData = await fetchGitHubJson(
       `https://api.github.com/repos/${repoFullName}/actions/runs/${runId}`
     );
+    const candidatePrs: any[] = Array.isArray(runData.pull_requests)
+      ? runData.pull_requests
+      : [];
+    if (candidatePrs.length === 0) {
+      return res.status(400).json({ error: "No pull_requests associated with workflow_run" });
+    }
+
+    const transport = http(RPC_URL);
+    const publicClient = createPublicClient({ transport });
+    const actualChainId = await publicClient.getChainId();
+    if (actualChainId !== CHAIN_ID) {
+      return res.status(500).json({
+        error: `Chain ID mismatch: expected ${CHAIN_ID}, got ${actualChainId}`,
+      });
+    }
+
+    const repoHash = keccak256(toHex(repoFullName));
+    const allBounties = await fetchAllOnChainBounties(publicClient);
+    const matched = allBounties.find((b: any) => {
+      if (b.repoHash.toLowerCase() !== repoHash.toLowerCase()) return false;
+      if (b.state !== 2 && b.state !== 3) return false;
+      return candidatePrs.some(
+        (pr: any) =>
+          Number(b.submission.prNumber) === pr.number &&
+          b.submission.commitSha === runData.head_sha
+      );
+    });
+    if (!matched) {
+      return res.status(404).json({
+        error: "No matching active on-chain bounty submission for repo/PR/commit",
+      });
+    }
+    const prNumber = Number(matched.submission.prNumber);
     const prFiles: any[] = [];
     for (let page = 1; ; page++) {
       const batch = await fetchGitHubJson(
@@ -223,35 +271,7 @@ app.post("/webhook/github", async (req: any, res: Response) => {
     }
 
     const account = privateKeyToAccount(VERIFIER_PRIVATE_KEY);
-    const transport = http(RPC_URL);
-    const publicClient = createPublicClient({ transport });
-    const actualChainId = await publicClient.getChainId();
-    if (actualChainId !== CHAIN_ID) {
-      return res.status(500).json({
-        error: `Chain ID mismatch: expected ${CHAIN_ID}, got ${actualChainId}`,
-      });
-    }
     const walletClient = createWalletClient({ account, transport });
-
-    const repoHash = keccak256(toHex(repoFullName));
-    const allBounties: any = await publicClient.readContract({
-      address: ESCROW_ADDRESS,
-      abi: ESCROW_ABI,
-      functionName: "getBounties",
-      args: [0n, 100n],
-    });
-    const matched = allBounties.find(
-      (b: any) =>
-        b.repoHash.toLowerCase() === repoHash.toLowerCase() &&
-        Number(b.submission.prNumber) === prNumber &&
-        b.submission.commitSha === commitSha &&
-        (b.state === 2 || b.state === 3) // Submitted or Verifying
-    );
-    if (!matched) {
-      return res.status(404).json({
-        error: "No matching active on-chain bounty submission for repo/PR/commit",
-      });
-    }
     const bountyId = matched.id as bigint;
     const payoutAmount = passed ? matched.policy.maxPayout : 0n;
 
@@ -307,14 +327,26 @@ app.post("/webhook/github", async (req: any, res: Response) => {
       timestamp: new Date().toISOString(),
     };
     if (deliveryId) {
-      db.deliveries[deliveryId] = {
-        processedAt: record.timestamp,
-        bountyId: record.bountyId,
-        state: "Confirmed",
-      };
+      sqlite
+        .prepare("UPDATE deliveries SET bounty_id = ?, state = ? WHERE delivery_id = ?")
+        .run(record.bountyId, "Confirmed", deliveryId);
     }
-    db.verifications.push(record);
-    saveDb(db);
+    sqlite
+      .prepare(
+        "INSERT INTO verifications (bounty_id, repo, pr_number, commit_sha, evidence_hash, passed, tx_hash, state, block_number, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      )
+      .run(
+        record.bountyId,
+        record.repo,
+        record.prNumber,
+        record.commitSha,
+        record.evidenceHash,
+        record.passed ? 1 : 0,
+        record.txHash,
+        record.state,
+        record.blockNumber,
+        record.timestamp
+      );
 
     return res.json({
       ...record,
@@ -333,12 +365,7 @@ app.get("/api/bounties", async (_req: Request, res: Response) => {
       return res.status(500).json({ error: "ESCROW_ADDRESS not configured" });
     }
     const publicClient = createPublicClient({ transport: http(RPC_URL) });
-    const bounties: any = await publicClient.readContract({
-      address: ESCROW_ADDRESS,
-      abi: ESCROW_ABI,
-      functionName: "getBounties",
-      args: [0n, 100n],
-    });
+    const bounties = await fetchAllOnChainBounties(publicClient);
     const serialized = bounties.map((b: any) => ({
       ...b,
       id: b.id.toString(),
@@ -366,13 +393,15 @@ app.get("/api/bounties", async (_req: Request, res: Response) => {
 
 app.get("/api/admin/stats", async (_req: Request, res: Response) => {
   try {
-    const db = loadDb();
+    const recentVerifications = sqlite
+      .prepare("SELECT * FROM verifications ORDER BY id DESC LIMIT 20")
+      .all();
     if (!ESCROW_ADDRESS) {
       return res.json({
         collectedFees: "0",
         feeBps: "0",
         feeRecipient: null,
-        recentVerifications: db.verifications.slice(-20).reverse(),
+        recentVerifications,
       });
     }
     const publicClient = createPublicClient({ transport: http(RPC_URL) });
@@ -385,7 +414,7 @@ app.get("/api/admin/stats", async (_req: Request, res: Response) => {
       collectedFees: collectedFees.toString(),
       feeBps: feeBps.toString(),
       feeRecipient,
-      recentVerifications: db.verifications.slice(-20).reverse(),
+      recentVerifications,
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
