@@ -65,6 +65,7 @@ contract BountyEscrow is ReentrancyGuard, Pausable, Ownable2Step {
         uint256 challengeWindow;
         uint256 challengeDeadline;
         uint256 disputeDeadline;
+        address disputeInitiator;
         bytes32 repoHash;
         string title;
         BountyState state;
@@ -433,14 +434,14 @@ contract BountyEscrow is ReentrancyGuard, Pausable, Ownable2Step {
     }
 
     /**
-     * @notice Finalize payout after challenge window elapses, or early if called by creator.
+     * @notice Finalize payout after challenge window elapses.
      */
     function finalizePayout(uint256 bountyId) external nonReentrant {
         Bounty storage b = _bounties[bountyId];
         if (b.state != BountyState.Approved) {
             revert InvalidState(b.state, BountyState.Approved);
         }
-        if (msg.sender != b.creator && block.timestamp < b.challengeDeadline) {
+        if (block.timestamp < b.challengeDeadline) {
             revert ChallengeWindowActive(b.challengeDeadline);
         }
         _settlePayout(b);
@@ -496,11 +497,14 @@ contract BountyEscrow is ReentrancyGuard, Pausable, Ownable2Step {
 
         b.state = BountyState.Disputed;
         b.disputeDeadline = block.timestamp + DISPUTE_TIMEOUT;
+        b.disputeInitiator = msg.sender;
         emit BountyDisputed(bountyId, msg.sender, reasonHash);
     }
 
     /**
-     * @notice Recover escrowed funds if arbitrator fails to resolve before DISPUTE_TIMEOUT.
+     * @notice Neutral recovery if arbitrator fails to resolve before DISPUTE_TIMEOUT.
+     *         If creator initiated dispute, refunds creator. If contributor initiated
+     *         dispute after rejection, splits 50/50 as a neutral fallback.
      */
     function claimDisputeTimeout(uint256 bountyId) external nonReentrant {
         Bounty storage b = _bounties[bountyId];
@@ -510,10 +514,23 @@ contract BountyEscrow is ReentrancyGuard, Pausable, Ownable2Step {
         if (block.timestamp < b.disputeDeadline) {
             revert ChallengeWindowActive(b.disputeDeadline);
         }
-        uint256 refundAmount = b.amount;
-        b.state = BountyState.Refunded;
-        token.safeTransfer(b.creator, refundAmount);
-        emit BountyRefunded(bountyId, b.creator, refundAmount);
+        if (b.disputeInitiator == b.contributor) {
+            uint256 contributorShare = b.amount / 2;
+            uint256 creatorRefund = b.amount - contributorShare;
+            b.state = BountyState.Paid;
+            if (contributorShare > 0) {
+                token.safeTransfer(b.contributor, contributorShare);
+            }
+            if (creatorRefund > 0) {
+                token.safeTransfer(b.creator, creatorRefund);
+            }
+            emit DisputeResolved(bountyId, address(0), contributorShare, creatorRefund);
+        } else {
+            uint256 refundAmount = b.amount;
+            b.state = BountyState.Refunded;
+            token.safeTransfer(b.creator, refundAmount);
+            emit BountyRefunded(bountyId, b.creator, refundAmount);
+        }
     }
 
     /**

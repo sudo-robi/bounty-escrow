@@ -26,8 +26,8 @@ const GITHUB_TOKEN = process.env.GITHUB_TOKEN || "";
 
 const ESCROW_ABI = parseAbi([
   "function submitVerification(uint256 bountyId, uint256 prNumber, string commitSha, bytes32 evidenceHash, bool passed, uint256 payoutAmount) external",
-  "function getBounty(uint256 bountyId) external view returns ((uint256 id, address creator, address contributor, address arbitrator, uint256 amount, uint256 payoutAmount, uint256 bountyExpiry, uint256 challengeWindow, uint256 challengeDeadline, uint256 disputeDeadline, bytes32 repoHash, string title, uint8 state, (address verifier, uint256 maxPayout, uint256 expiry, uint256 policyVersion, bool revoked) policy, (uint256 prNumber, string commitSha, uint256 submittedAt, uint256 revision) submission, (bytes32 repoHash, uint256 prNumber, string commitSha, bytes32 evidenceHash, bool passed, uint256 verifiedAt) latestEvidence))",
-  "function getBounties(uint256 offset, uint256 limit) external view returns ((uint256 id, address creator, address contributor, address arbitrator, uint256 amount, uint256 payoutAmount, uint256 bountyExpiry, uint256 challengeWindow, uint256 challengeDeadline, uint256 disputeDeadline, bytes32 repoHash, string title, uint8 state, (address verifier, uint256 maxPayout, uint256 expiry, uint256 policyVersion, bool revoked) policy, (uint256 prNumber, string commitSha, uint256 submittedAt, uint256 revision) submission, (bytes32 repoHash, uint256 prNumber, string commitSha, bytes32 evidenceHash, bool passed, uint256 verifiedAt) latestEvidence)[])",
+  "function getBounty(uint256 bountyId) external view returns ((uint256 id, address creator, address contributor, address arbitrator, uint256 amount, uint256 payoutAmount, uint256 bountyExpiry, uint256 challengeWindow, uint256 challengeDeadline, uint256 disputeDeadline, address disputeInitiator, bytes32 repoHash, string title, uint8 state, (address verifier, uint256 maxPayout, uint256 expiry, uint256 policyVersion, bool revoked) policy, (uint256 prNumber, string commitSha, uint256 submittedAt, uint256 revision) submission, (bytes32 repoHash, uint256 prNumber, string commitSha, bytes32 evidenceHash, bool passed, uint256 verifiedAt) latestEvidence))",
+  "function getBounties(uint256 offset, uint256 limit) external view returns ((uint256 id, address creator, address contributor, address arbitrator, uint256 amount, uint256 payoutAmount, uint256 bountyExpiry, uint256 challengeWindow, uint256 challengeDeadline, uint256 disputeDeadline, address disputeInitiator, bytes32 repoHash, string title, uint8 state, (address verifier, uint256 maxPayout, uint256 expiry, uint256 policyVersion, bool revoked) policy, (uint256 prNumber, string commitSha, uint256 submittedAt, uint256 revision) submission, (bytes32 repoHash, uint256 prNumber, string commitSha, bytes32 evidenceHash, bool passed, uint256 verifiedAt) latestEvidence)[])",
   "function collectedFees() external view returns (uint256)",
   "function feeBps() external view returns (uint256)",
   "function feeRecipient() external view returns (address)",
@@ -172,7 +172,7 @@ app.post("/webhook/github", async (req: any, res: Response) => {
       `https://api.github.com/repos/${repoFullName}/actions/runs/${runId}`
     );
     const prFiles: any[] = [];
-    for (let page = 1; page <= 10; page++) {
+    for (let page = 1; ; page++) {
       const batch = await fetchGitHubJson(
         `https://api.github.com/repos/${repoFullName}/pulls/${prNumber}/files?per_page=100&page=${page}`
       );
@@ -182,11 +182,22 @@ app.post("/webhook/github", async (req: any, res: Response) => {
     }
 
     const suspiciousFilePattern = (filename: string) =>
-      filename.startsWith(".github/workflows/") ||
+      filename.startsWith(".github/") ||
+      filename.startsWith("test/") ||
+      filename.startsWith("tests/") ||
+      filename.startsWith("__tests__/") ||
+      filename.startsWith("spec/") ||
+      filename.startsWith("scripts/") ||
       filename.includes(".test.") ||
       filename.includes(".spec.") ||
       filename === "package.json" ||
       filename === "package-lock.json" ||
+      filename === "yarn.lock" ||
+      filename === "pnpm-lock.yaml" ||
+      filename === "foundry.toml" ||
+      filename === "Makefile" ||
+      filename === "Dockerfile" ||
+      filename.startsWith("tsconfig") ||
       filename.startsWith("hardhat.config");
 
     const touchedWorkflowOrTests = prFiles.some(

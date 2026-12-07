@@ -1,0 +1,1955 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <title>Code coverage report for contracts/BountyEscrow.sol</title>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../prettify.css" />
+    <link rel="stylesheet" href="../base.css" />
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style type='text/css'>
+        .coverage-summary .sorter {
+            background-image: url(../sort-arrow-sprite.png);
+        }
+    </style>
+</head>
+<body>
+<div class='wrapper'>
+  <div class='pad1'>
+    <h1>
+      <a href="../index.html">all files</a> / <a href="index.html">contracts/</a> BountyEscrow.sol
+    </h1>
+    <div class='clearfix'>
+      <div class='fl pad1y space-right2'>
+        <span class="strong">87.39% </span>
+        <span class="quiet">Statements</span>
+        <span class='fraction'>104/119</span>
+      </div>
+      <div class='fl pad1y space-right2'>
+        <span class="strong">48.1% </span>
+        <span class="quiet">Branches</span>
+        <span class='fraction'>76/158</span>
+      </div>
+      <div class='fl pad1y space-right2'>
+        <span class="strong">86.36% </span>
+        <span class="quiet">Functions</span>
+        <span class='fraction'>19/22</span>
+      </div>
+      <div class='fl pad1y space-right2'>
+        <span class="strong">81.56% </span>
+        <span class="quiet">Lines</span>
+        <span class='fraction'>146/179</span>
+      </div>
+    </div>
+  </div>
+  <div class='status-line high'></div>
+<pre><table class="coverage">
+<tr><td class="line-count quiet">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+35
+36
+37
+38
+39
+40
+41
+42
+43
+44
+45
+46
+47
+48
+49
+50
+51
+52
+53
+54
+55
+56
+57
+58
+59
+60
+61
+62
+63
+64
+65
+66
+67
+68
+69
+70
+71
+72
+73
+74
+75
+76
+77
+78
+79
+80
+81
+82
+83
+84
+85
+86
+87
+88
+89
+90
+91
+92
+93
+94
+95
+96
+97
+98
+99
+100
+101
+102
+103
+104
+105
+106
+107
+108
+109
+110
+111
+112
+113
+114
+115
+116
+117
+118
+119
+120
+121
+122
+123
+124
+125
+126
+127
+128
+129
+130
+131
+132
+133
+134
+135
+136
+137
+138
+139
+140
+141
+142
+143
+144
+145
+146
+147
+148
+149
+150
+151
+152
+153
+154
+155
+156
+157
+158
+159
+160
+161
+162
+163
+164
+165
+166
+167
+168
+169
+170
+171
+172
+173
+174
+175
+176
+177
+178
+179
+180
+181
+182
+183
+184
+185
+186
+187
+188
+189
+190
+191
+192
+193
+194
+195
+196
+197
+198
+199
+200
+201
+202
+203
+204
+205
+206
+207
+208
+209
+210
+211
+212
+213
+214
+215
+216
+217
+218
+219
+220
+221
+222
+223
+224
+225
+226
+227
+228
+229
+230
+231
+232
+233
+234
+235
+236
+237
+238
+239
+240
+241
+242
+243
+244
+245
+246
+247
+248
+249
+250
+251
+252
+253
+254
+255
+256
+257
+258
+259
+260
+261
+262
+263
+264
+265
+266
+267
+268
+269
+270
+271
+272
+273
+274
+275
+276
+277
+278
+279
+280
+281
+282
+283
+284
+285
+286
+287
+288
+289
+290
+291
+292
+293
+294
+295
+296
+297
+298
+299
+300
+301
+302
+303
+304
+305
+306
+307
+308
+309
+310
+311
+312
+313
+314
+315
+316
+317
+318
+319
+320
+321
+322
+323
+324
+325
+326
+327
+328
+329
+330
+331
+332
+333
+334
+335
+336
+337
+338
+339
+340
+341
+342
+343
+344
+345
+346
+347
+348
+349
+350
+351
+352
+353
+354
+355
+356
+357
+358
+359
+360
+361
+362
+363
+364
+365
+366
+367
+368
+369
+370
+371
+372
+373
+374
+375
+376
+377
+378
+379
+380
+381
+382
+383
+384
+385
+386
+387
+388
+389
+390
+391
+392
+393
+394
+395
+396
+397
+398
+399
+400
+401
+402
+403
+404
+405
+406
+407
+408
+409
+410
+411
+412
+413
+414
+415
+416
+417
+418
+419
+420
+421
+422
+423
+424
+425
+426
+427
+428
+429
+430
+431
+432
+433
+434
+435
+436
+437
+438
+439
+440
+441
+442
+443
+444
+445
+446
+447
+448
+449
+450
+451
+452
+453
+454
+455
+456
+457
+458
+459
+460
+461
+462
+463
+464
+465
+466
+467
+468
+469
+470
+471
+472
+473
+474
+475
+476
+477
+478
+479
+480
+481
+482
+483
+484
+485
+486
+487
+488
+489
+490
+491
+492
+493
+494
+495
+496
+497
+498
+499
+500
+501
+502
+503
+504
+505
+506
+507
+508
+509
+510
+511
+512
+513
+514
+515
+516
+517
+518
+519
+520
+521
+522
+523
+524
+525
+526
+527
+528
+529
+530
+531
+532
+533
+534
+535
+536
+537
+538
+539
+540
+541
+542
+543
+544
+545
+546
+547
+548
+549
+550
+551
+552
+553
+554
+555
+556
+557
+558
+559
+560
+561
+562
+563
+564
+565
+566
+567
+568
+569
+570
+571
+572
+573
+574
+575
+576
+577
+578
+579
+580
+581
+582
+583
+584
+585
+586
+587
+588
+589
+590
+591
+592
+593
+594
+595
+596
+597
+598
+599
+600
+601
+602
+603
+604
+605
+606
+607
+608
+609
+610
+611
+612
+613
+614
+615
+616
+617
+618
+619
+620
+621
+622
+623
+624
+625
+626
+627
+628
+629
+630
+631</td><td class="line-coverage quiet"><span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">10×</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">10×</span>
+<span class="cline-any cline-yes">9×</span>
+<span class="cline-any cline-yes">9×</span>
+<span class="cline-any cline-yes">9×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">9×</span>
+<span class="cline-any cline-yes">9×</span>
+<span class="cline-any cline-yes">9×</span>
+<span class="cline-any cline-yes">9×</span>
+<span class="cline-any cline-yes">9×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">9×</span>
+<span class="cline-any cline-yes">9×</span>
+<span class="cline-any cline-yes">9×</span>
+<span class="cline-any cline-yes">9×</span>
+<span class="cline-any cline-yes">9×</span>
+<span class="cline-any cline-yes">9×</span>
+<span class="cline-any cline-yes">9×</span>
+<span class="cline-any cline-yes">9×</span>
+<span class="cline-any cline-yes">9×</span>
+<span class="cline-any cline-yes">9×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">9×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">9×</span>
+<span class="cline-any cline-yes">9×</span>
+<span class="cline-any cline-yes">9×</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">8×</span>
+<span class="cline-any cline-yes">8×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">8×</span>
+<span class="cline-any cline-yes">8×</span>
+<span class="cline-any cline-yes">8×</span>
+<span class="cline-any cline-yes">8×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">8×</span>
+<span class="cline-any cline-yes">8×</span>
+<span class="cline-any cline-yes">8×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">7×</span>
+<span class="cline-any cline-yes">7×</span>
+<span class="cline-any cline-yes">7×</span>
+<span class="cline-any cline-yes">7×</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">7×</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">7×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">7×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">7×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">7×</span>
+<span class="cline-any cline-yes">7×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">7×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">7×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">7×</span>
+<span class="cline-any cline-yes">7×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">7×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">7×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">9×</span>
+<span class="cline-any cline-yes">9×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">8×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">7×</span>
+<span class="cline-any cline-yes">7×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">6×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">6×</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">6×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">6×</span>
+<span class="cline-any cline-yes">5×</span>
+<span class="cline-any cline-yes">5×</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">4×</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">4×</span>
+<span class="cline-any cline-yes">4×</span>
+<span class="cline-any cline-yes">4×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">5×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">5×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">4×</span>
+<span class="cline-any cline-yes">4×</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">3×</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">2×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">2×</span>
+<span class="cline-any cline-yes">2×</span>
+<span class="cline-any cline-yes">2×</span>
+<span class="cline-any cline-yes">2×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">2×</span>
+<span class="cline-any cline-yes">2×</span>
+<span class="cline-any cline-yes">2×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">2×</span>
+<span class="cline-any cline-yes">2×</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">2×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">2×</span>
+<span class="cline-any cline-yes">2×</span>
+<span class="cline-any cline-yes">2×</span>
+<span class="cline-any cline-yes">2×</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">2×</span>
+<span class="cline-any cline-yes">2×</span>
+<span class="cline-any cline-yes">2×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">2×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">10×</span>
+<span class="cline-any cline-yes">10×</span>
+<span class="cline-any cline-yes">9×</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span></td><td class="text"><pre class="prettyprint lang-js">// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+&nbsp;
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
+import {Ownable2Step, Ownable} from "@openzeppelin/contracts/access/Ownable2Step.sol";
+&nbsp;
+/**
+ * @title BountyEscrow
+ * @notice Policy-bounded stablecoin (tUSD8) bounty escrow with scoped verifier
+ *         authorisation, deterministic CI evidence hashing, challenge windows,
+ *         human override, and explicit state machine transitions.
+ */
+contract BountyEscrow is ReentrancyGuard, Pausable, Ownable2Step {
+    using SafeERC20 for IERC20;
+&nbsp;
+    enum BountyState {
+        Created,
+        Funded,
+        Submitted,
+        Verifying,
+        Approved,
+        Rejected,
+        Paid,
+        Expired,
+        Disputed,
+        Refunded,
+        Cancelled
+    }
+&nbsp;
+    struct VerifierPolicy {
+        address verifier;
+        uint256 maxPayout;
+        uint256 expiry;
+        uint256 policyVersion;
+        bool revoked;
+    }
+&nbsp;
+    struct SubmissionRecord {
+        uint256 prNumber;
+        string commitSha;
+        uint256 submittedAt;
+        uint256 revision;
+    }
+&nbsp;
+    struct EvidenceRecord {
+        bytes32 repoHash;
+        uint256 prNumber;
+        string commitSha;
+        bytes32 evidenceHash;
+        bool passed;
+        uint256 verifiedAt;
+    }
+&nbsp;
+    struct Bounty {
+        uint256 id;
+        address creator;
+        address contributor;
+        address arbitrator;
+        uint256 amount;
+        uint256 payoutAmount;
+        uint256 bountyExpiry;
+        uint256 challengeWindow;
+        uint256 challengeDeadline;
+        uint256 disputeDeadline;
+        bytes32 repoHash;
+        string title;
+        BountyState state;
+        VerifierPolicy policy;
+        SubmissionRecord submission;
+        EvidenceRecord latestEvidence;
+    }
+&nbsp;
+    IERC20 public immutable token;
+    uint256 public nextBountyId = 1;
+    address public feeRecipient;
+    uint256 public feeBps; // e.g. 250 = 2.5%, max 1000 = 10%
+    uint256 public collectedFees;
+&nbsp;
+    uint256 public constant MAX_FEE_BPS = 1000;
+    uint256 public constant BPS_DENOMINATOR = 10_000;
+    uint256 public constant DISPUTE_TIMEOUT = 7 days;
+&nbsp;
+    mapping(uint256 =&gt; Bounty) private _bounties;
+    mapping(bytes32 =&gt; bool) public usedAttestations;
+&nbsp;
+    event BountyCreated(
+        uint256 indexed bountyId,
+        address indexed creator,
+        bytes32 indexed repoHash,
+        uint256 bountyExpiry,
+        uint256 challengeWindow,
+        string title
+    );
+&nbsp;
+    event BountyFunded(
+        uint256 indexed bountyId,
+        address indexed creator,
+        uint256 amount
+    );
+&nbsp;
+    event VerifierAuthorized(
+        uint256 indexed bountyId,
+        address indexed verifier,
+        uint256 maxPayout,
+        uint256 expiry
+    );
+&nbsp;
+    event VerifierRevoked(
+        uint256 indexed bountyId,
+        address indexed verifier
+    );
+&nbsp;
+    event SubmissionRecorded(
+        uint256 indexed bountyId,
+        address indexed contributor,
+        uint256 prNumber,
+        string commitSha
+    );
+&nbsp;
+    event VerificationStarted(
+        uint256 indexed bountyId,
+        address indexed verifier
+    );
+&nbsp;
+    event EvidenceRecorded(
+        uint256 indexed bountyId,
+        bytes32 indexed attestationId,
+        uint256 prNumber,
+        string commitSha,
+        bytes32 evidenceHash,
+        bool passed,
+        uint256 payoutAmount
+    );
+&nbsp;
+    event BountyPaid(
+        uint256 indexed bountyId,
+        address indexed contributor,
+        uint256 payoutAmount,
+        uint256 feeAmount,
+        uint256 refundedRemainder
+    );
+&nbsp;
+    event FeesWithdrawn(address indexed recipient, uint256 amount);
+&nbsp;
+    event BountyDisputed(
+        uint256 indexed bountyId,
+        address indexed initiator,
+        bytes32 reasonHash
+    );
+&nbsp;
+    event DisputeResolved(
+        uint256 indexed bountyId,
+        address indexed arbitrator,
+        uint256 contributorPayout,
+        uint256 creatorRefund
+    );
+&nbsp;
+    event BountyRefunded(
+        uint256 indexed bountyId,
+        address indexed creator,
+        uint256 amount
+    );
+&nbsp;
+    event BountyCancelled(
+        uint256 indexed bountyId,
+        address indexed creator
+    );
+&nbsp;
+    error InvalidAddress();
+    error InvalidAmount();
+    error InvalidExpiry();
+    error Unauthorized();
+    error InvalidState(BountyState current, BountyState expected);
+    error VerifierIsRevoked();
+    error VerifierExpired();
+    error ExceedsMaxPayout(uint256 requested, uint256 maxAllowed);
+    error DuplicateAttestation(bytes32 attestationId);
+    error ChallengeWindowActive(uint256 deadline);
+    error ChallengeWindowElapsed(uint256 deadline);
+    error BountyNotExpired(uint256 expiry);
+    error InvalidFeeBps(uint256 feeBps);
+    error InvalidMetadata();
+    error FeeOnTransferNotSupported();
+    error SubmissionMismatch();
+&nbsp;
+    constructor(
+        address _token,
+        address _feeRecipient,
+        uint256 _feeBps
+    ) Ownable(msg.sender) {
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (_token == address(0) || _feeRecipient == address(0)) {
+            revert InvalidAddress();
+        }
+        if (_feeBps &gt; MAX_FEE_BPS) revert InvalidFeeBps(_feeBps);
+        token = IERC20(_token);
+        feeRecipient = _feeRecipient;
+        feeBps = _feeBps;
+    }
+&nbsp;
+    /**
+     * @notice Create a new bounty in `Created` state.
+     */
+    function createBounty(
+        bytes32 repoHash,
+        uint256 bountyExpiry,
+        uint256 challengeWindow,
+        address arbitrator,
+        string calldata title
+    ) external whenNotPaused returns (uint256 bountyId) {
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (repoHash == bytes32(0)) revert InvalidMetadata();
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (bytes(title).length == 0 || bytes(title).length &gt; 160) revert InvalidMetadata();
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (bountyExpiry &lt;= block.timestamp) revert InvalidExpiry();
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (challengeWindow &gt; 30 days) revert InvalidExpiry();
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (arbitrator == address(0)) revert InvalidAddress();
+&nbsp;
+        bountyId = nextBountyId++;
+        Bounty storage b = _bounties[bountyId];
+        b.id = bountyId;
+        b.creator = msg.sender;
+        b.arbitrator = arbitrator;
+        b.bountyExpiry = bountyExpiry;
+        b.challengeWindow = challengeWindow;
+        b.repoHash = repoHash;
+        b.title = title;
+        b.state = BountyState.Created;
+&nbsp;
+        emit BountyCreated(
+            bountyId,
+            msg.sender,
+            repoHash,
+            bountyExpiry,
+            challengeWindow,
+            title
+        );
+    }
+&nbsp;
+    /**
+     * @notice Fund a `Created` bounty with tUSD8.
+     */
+    function fundBounty(uint256 bountyId, uint256 amount) external <span class="missing-if-branch" title="else path not taken" >E</span>nonReentrant <span class="missing-if-branch" title="else path not taken" >E</span>whenNotPaused {
+        Bounty storage b = _bounties[bountyId];
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (msg.sender != b.creator) revert Unauthorized();
+        if (b.state != BountyState.Created) {
+            revert InvalidState(b.state, BountyState.Created);
+        }
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (amount == 0) revert InvalidAmount();
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (block.timestamp &gt;= b.bountyExpiry) revert InvalidExpiry();
+&nbsp;
+        uint256 balBefore = token.balanceOf(address(this));
+        token.safeTransferFrom(msg.sender, address(this), amount);
+        uint256 received = token.balanceOf(address(this)) - balBefore;
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (received != amount) revert FeeOnTransferNotSupported();
+&nbsp;
+        b.amount = received;
+        b.state = BountyState.Funded;
+        emit BountyFunded(bountyId, msg.sender, received);
+    }
+&nbsp;
+    /**
+     * @notice Authorize a scoped verifier for a specific bounty.
+     */
+    function authorizeVerifier(
+        uint256 bountyId,
+        address verifier,
+        uint256 maxPayout,
+        uint256 verifierExpiry
+    ) external {
+        Bounty storage b = _bounties[bountyId];
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (msg.sender != b.creator) revert Unauthorized();
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (verifier == address(0)) revert InvalidAddress();
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (verifierExpiry &lt;= block.timestamp || verifierExpiry &gt; b.bountyExpiry) {
+            revert InvalidExpiry();
+        }
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (maxPayout == 0 || (b.amount &gt; 0 &amp;&amp; maxPayout &gt; b.amount)) {
+            revert InvalidAmount();
+        }
+&nbsp;
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (
+            b.state != BountyState.Created &amp;&amp;
+            b.state != BountyState.Funded &amp;&amp;
+            b.state != BountyState.Submitted &amp;&amp;
+            b.state != BountyState.Rejected
+        ) {
+            revert InvalidState(b.state, BountyState.Funded);
+        }
+        b.policy = VerifierPolicy({
+            verifier: verifier,
+            maxPayout: maxPayout,
+            expiry: verifierExpiry,
+            policyVersion: b.policy.policyVersion + 1,
+            revoked: false
+        });
+&nbsp;
+        emit VerifierAuthorized(bountyId, verifier, maxPayout, verifierExpiry);
+    }
+&nbsp;
+    /**
+     * @notice Immediately revoke the verifier's permission for a bounty.
+     */
+    function revokeVerifier(uint256 bountyId) external {
+        Bounty storage b = _bounties[bountyId];
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (msg.sender != b.creator) revert Unauthorized();
+        b.policy.revoked = true;
+        emit VerifierRevoked(bountyId, b.policy.verifier);
+    }
+&nbsp;
+    /**
+     * @notice Contributor submits a PR/commit for a `Funded` or `Rejected` bounty.
+     */
+    function submitWork(
+        uint256 bountyId,
+        uint256 prNumber,
+        string calldata commitSha
+    ) external <span class="missing-if-branch" title="else path not taken" >E</span>whenNotPaused {
+        Bounty storage b = _bounties[bountyId];
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (
+            b.state != BountyState.Funded &amp;&amp; b.state != BountyState.Rejected
+        ) {
+            revert InvalidState(b.state, BountyState.Funded);
+        }
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (block.timestamp &gt;= b.bountyExpiry) revert InvalidExpiry();
+&nbsp;
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (prNumber == 0 || bytes(commitSha).length == 0) revert InvalidMetadata();
+&nbsp;
+        b.contributor = msg.sender;
+        b.submission = SubmissionRecord({
+            prNumber: prNumber,
+            commitSha: commitSha,
+            submittedAt: block.timestamp,
+            revision: b.submission.revision + 1
+        });
+        b.state = BountyState.Submitted;
+&nbsp;
+        emit SubmissionRecorded(bountyId, msg.sender, prNumber, commitSha);
+    }
+&nbsp;
+    /**
+     * @notice Scoped verifier marks a `Submitted` bounty as `Verifying`.
+     */
+    function startVerification(uint256 bountyId) external {
+        Bounty storage b = _bounties[bountyId];
+        _requireActiveVerifier(b);
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (b.state != BountyState.Submitted) {
+            revert InvalidState(b.state, BountyState.Submitted);
+        }
+        b.state = BountyState.Verifying;
+        emit VerificationStarted(bountyId, msg.sender);
+    }
+&nbsp;
+    /**
+     * @notice Scoped verifier records deterministic CI evidence and transitions
+     *         the bounty to `Approved` (with challenge window) or `Rejected`.
+     */
+    function submitVerification(
+        uint256 bountyId,
+        uint256 prNumber,
+        string calldata commitSha,
+        bytes32 evidenceHash,
+        bool passed,
+        uint256 payoutAmount
+    ) external {
+        Bounty storage b = _bounties[bountyId];
+        _requireActiveVerifier(b);
+&nbsp;
+        if (
+            b.state != BountyState.Submitted &amp;&amp; b.state != BountyState.Verifying
+        ) {
+            revert InvalidState(b.state, BountyState.Verifying);
+        }
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (b.contributor == address(0)) revert InvalidAddress();
+        if (
+<span class="branch-0 cbranch-no" title="branch not covered" >            prNumber != b.submission.prNumber</span> ||
+            keccak256(bytes(commitSha)) != keccak256(bytes(b.submission.commitSha))
+        ) {
+            revert SubmissionMismatch();
+        }
+&nbsp;
+        bytes32 attestationId = keccak256(
+            abi.encode(
+                block.chainid,
+                address(this),
+                bountyId,
+                b.submission.revision,
+                b.repoHash,
+                prNumber,
+                commitSha,
+                evidenceHash,
+                b.policy.policyVersion
+            )
+        );
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (usedAttestations[attestationId]) {
+            revert DuplicateAttestation(attestationId);
+        }
+        usedAttestations[attestationId] = true;
+&nbsp;
+        if (passed) {
+            <span class="missing-if-branch" title="if path not taken" >I</span>if (payoutAmount == 0) revert InvalidAmount();
+            if (payoutAmount &gt; b.policy.maxPayout) {
+                revert ExceedsMaxPayout(payoutAmount, b.policy.maxPayout);
+            }
+            <span class="missing-if-branch" title="if path not taken" >I</span>if (payoutAmount &gt; b.amount) {
+                revert ExceedsMaxPayout(payoutAmount, b.amount);
+            }
+            b.payoutAmount = payoutAmount;
+            b.challengeDeadline = block.timestamp + b.challengeWindow;
+            b.state = BountyState.Approved;
+        } else {
+            b.payoutAmount = 0;
+            b.state = BountyState.Rejected;
+        }
+&nbsp;
+        b.latestEvidence = EvidenceRecord({
+            repoHash: b.repoHash,
+            prNumber: prNumber,
+            commitSha: commitSha,
+            evidenceHash: evidenceHash,
+            passed: passed,
+            verifiedAt: block.timestamp
+        });
+&nbsp;
+        emit EvidenceRecorded(
+            bountyId,
+            attestationId,
+            prNumber,
+            commitSha,
+            evidenceHash,
+            passed,
+            payoutAmount
+        );
+    }
+&nbsp;
+    /**
+     * @notice Finalize payout after challenge window elapses, or early if called by creator.
+     */
+    function finalizePayout(uint256 bountyId) external <span class="missing-if-branch" title="else path not taken" >E</span>nonReentrant {
+        Bounty storage b = _bounties[bountyId];
+        if (b.state != BountyState.Approved) {
+            revert InvalidState(b.state, BountyState.Approved);
+        }
+        if (msg.sender != b.creator &amp;&amp; block.timestamp &lt; b.challengeDeadline) {
+            revert ChallengeWindowActive(b.challengeDeadline);
+        }
+        _settlePayout(b);
+    }
+&nbsp;
+    /**
+     * @notice Creator explicitly approves and pays out immediately, bypassing remaining challenge window.
+     */
+<span class="fstat-no" title="function not covered" >    function approveAndPay(uint256 bountyId) external nonReentrant {</span>
+<span class="cstat-no" title="statement not covered" >        Bounty storage b = _bounties[bountyId];</span>
+<span class="cstat-no" title="statement not covered" >        if (msg.sender != b.creator) revert Unauthorized();</span>
+<span class="cstat-no" title="statement not covered" >        if (b.state != BountyState.Approved) {</span>
+            revert InvalidState(b.state, BountyState.Approved);
+        }
+<span class="cstat-no" title="statement not covered" >        _settlePayout(b)</span>;
+    }
+&nbsp;
+    function _settlePayout(Bounty storage b) internal {
+        uint256 grossPayout = b.payoutAmount;
+        uint256 feeAmount = (grossPayout * feeBps) / BPS_DENOMINATOR;
+        uint256 netPayout = grossPayout - feeAmount;
+        uint256 remainder = b.amount - grossPayout;
+&nbsp;
+        b.state = BountyState.Paid;
+        <span class="missing-if-branch" title="else path not taken" >E</span>if (feeAmount &gt; 0) {
+            collectedFees += feeAmount;
+        }
+&nbsp;
+        token.safeTransfer(b.contributor, netPayout);
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (remainder &gt; 0) {
+<span class="cstat-no" title="statement not covered" >            token.safeTransfer(b.creator, remainder)</span>;
+        }
+&nbsp;
+        emit BountyPaid(b.id, b.contributor, netPayout, feeAmount, remainder);
+    }
+&nbsp;
+    /**
+     * @notice Human override: creator can dispute an `Approved` bounty during
+     *         the challenge window, or contributor can dispute a `Rejected` bounty.
+     */
+    function disputeBounty(uint256 bountyId, bytes32 reasonHash) external {
+        Bounty storage b = _bounties[bountyId];
+        <span class="missing-if-branch" title="else path not taken" >E</span>if (b.state == BountyState.Approved) {
+            <span class="missing-if-branch" title="if path not taken" >I</span>if (msg.sender != b.creator) revert Unauthorized();
+            <span class="missing-if-branch" title="if path not taken" >I</span>if (block.timestamp &gt;= b.challengeDeadline) {
+                revert ChallengeWindowElapsed(b.challengeDeadline);
+            }
+        } else <span class="cstat-no" title="statement not covered" >if (b.state == BountyState.Rejected) {</span>
+<span class="cstat-no" title="statement not covered" >            if (msg.sender != b.contributor) revert Unauthorized();</span>
+        } else {
+            revert InvalidState(b.state, BountyState.Approved);
+        }
+&nbsp;
+        b.state = BountyState.Disputed;
+        b.disputeDeadline = block.timestamp + DISPUTE_TIMEOUT;
+        emit BountyDisputed(bountyId, msg.sender, reasonHash);
+    }
+&nbsp;
+    /**
+     * @notice Recover escrowed funds if arbitrator fails to resolve before DISPUTE_TIMEOUT.
+     */
+    function claimDisputeTimeout(uint256 bountyId) external <span class="missing-if-branch" title="else path not taken" >E</span>nonReentrant {
+        Bounty storage b = _bounties[bountyId];
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (b.state != BountyState.Disputed) {
+            revert InvalidState(b.state, BountyState.Disputed);
+        }
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (block.timestamp &lt; b.disputeDeadline) {
+            revert ChallengeWindowActive(b.disputeDeadline);
+        }
+        uint256 refundAmount = b.amount;
+        b.state = BountyState.Refunded;
+        token.safeTransfer(b.creator, refundAmount);
+        emit BountyRefunded(bountyId, b.creator, refundAmount);
+    }
+&nbsp;
+    /**
+     * @notice Arbitrator resolves a `Disputed` bounty by splitting funds.
+     */
+    function resolveDispute(
+        uint256 bountyId,
+        uint256 contributorPayout
+    ) external <span class="missing-if-branch" title="else path not taken" >E</span>nonReentrant {
+        Bounty storage b = _bounties[bountyId];
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (msg.sender != b.arbitrator) revert Unauthorized();
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (b.state != BountyState.Disputed) {
+            revert InvalidState(b.state, BountyState.Disputed);
+        }
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (contributorPayout &gt; b.amount) {
+            revert ExceedsMaxPayout(contributorPayout, b.amount);
+        }
+&nbsp;
+        uint256 creatorRefund = b.amount - contributorPayout;
+        b.state = contributorPayout &gt; 0 ? BountyState.Paid : <span class="missing-if-branch" title="else path not taken" >E</span>BountyState.Refunded;
+&nbsp;
+        <span class="missing-if-branch" title="else path not taken" >E</span>if (contributorPayout &gt; 0) {
+            token.safeTransfer(b.contributor, contributorPayout);
+        }
+        <span class="missing-if-branch" title="else path not taken" >E</span>if (creatorRefund &gt; 0) {
+            token.safeTransfer(b.creator, creatorRefund);
+        }
+&nbsp;
+        emit DisputeResolved(
+            bountyId,
+            msg.sender,
+            contributorPayout,
+            creatorRefund
+        );
+    }
+&nbsp;
+    /**
+     * @notice Creator reclaims tUSD8 after bounty expiry if not Paid/Disputed/Refunded.
+     */
+    function claimRefund(uint256 bountyId) external <span class="missing-if-branch" title="else path not taken" >E</span>nonReentrant {
+        Bounty storage b = _bounties[bountyId];
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (msg.sender != b.creator) revert Unauthorized();
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (block.timestamp &lt; b.bountyExpiry) {
+            revert BountyNotExpired(b.bountyExpiry);
+        }
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (
+            b.state != BountyState.Funded &amp;&amp;
+            b.state != BountyState.Submitted &amp;&amp;
+            b.state != BountyState.Verifying &amp;&amp;
+            b.state != BountyState.Rejected &amp;&amp;
+            b.state != BountyState.Expired
+        ) {
+            revert InvalidState(b.state, BountyState.Expired);
+        }
+&nbsp;
+        uint256 refundAmount = b.amount;
+        b.state = BountyState.Refunded;
+&nbsp;
+        token.safeTransfer(b.creator, refundAmount);
+        emit BountyRefunded(bountyId, b.creator, refundAmount);
+    }
+&nbsp;
+    function withdrawFees() external <span class="missing-if-branch" title="else path not taken" >E</span>nonReentrant {
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (msg.sender != feeRecipient) revert Unauthorized();
+        uint256 amount = collectedFees;
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (amount == 0) revert InvalidAmount();
+        collectedFees = 0;
+        token.safeTransfer(feeRecipient, amount);
+        emit FeesWithdrawn(feeRecipient, amount);
+    }
+&nbsp;
+    function getBounty(uint256 bountyId) external view returns (Bounty memory) {
+        return _bounties[bountyId];
+    }
+&nbsp;
+<span class="fstat-no" title="function not covered" >    function getBounties(</span>
+        uint256 offset,
+        uint256 limit
+    ) external view returns (Bounty[] memory items) {
+<span class="cstat-no" title="statement not covered" >        uint256 total = nextBountyId - 1;</span>
+<span class="cstat-no" title="statement not covered" >        if (offset &gt;= total) <span class="cstat-no" title="statement not covered" >return new Bounty[](0);</span></span>
+<span class="cstat-no" title="statement not covered" >        uint256 end = offset + limit;</span>
+<span class="cstat-no" title="statement not covered" >        if (end &gt; total) end = total;</span>
+<span class="cstat-no" title="statement not covered" >        uint256 count = end - offset;</span>
+        items = new Bounty[](count);
+<span class="cstat-no" title="statement not covered" >        for (uint256 i = 0; i &lt; count; i++) {</span>
+            items[i] = _bounties[offset + i + 1];
+        }
+    }
+&nbsp;
+    function cancelBounty(uint256 bountyId) external {
+        Bounty storage b = _bounties[bountyId];
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (msg.sender != b.creator) revert Unauthorized();
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (b.state != BountyState.Created) {
+            revert InvalidState(b.state, BountyState.Created);
+        }
+        b.state = BountyState.Cancelled;
+        emit BountyCancelled(bountyId, msg.sender);
+    }
+&nbsp;
+    function pause() external <span class="missing-if-branch" title="else path not taken" >E</span>onlyOwner {
+        _pause();
+    }
+&nbsp;
+<span class="fstat-no" title="function not covered" >    function unpause() external onlyOwner {</span>
+<span class="cstat-no" title="statement not covered" >        _unpause()</span>;
+    }
+&nbsp;
+    function _requireActiveVerifier(Bounty storage b) internal view {
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (msg.sender != b.policy.verifier) revert Unauthorized();
+        if (b.policy.revoked) revert VerifierIsRevoked();
+        <span class="missing-if-branch" title="if path not taken" >I</span>if (block.timestamp &gt;= b.policy.expiry) revert VerifierExpired();
+    }
+}
+&nbsp;</pre></td></tr>
+</table></pre>
+<div class='push'></div><!-- for sticky footer -->
+</div><!-- /wrapper -->
+<div class='footer quiet pad2 space-top1 center small'>
+  Code coverage
+  generated by <a href="http://istanbul-js.org/" target="_blank">istanbul</a> at Mon Dec 07 2026 16:11:49 GMT+0000 (Coordinated Universal Time)
+</div>
+</div>
+<script src="../prettify.js"></script>
+<script>
+window.onload = function () {
+        if (typeof prettyPrint === 'function') {
+            prettyPrint();
+        }
+};
+</script>
+<script src="../sorter.js"></script>
+</body>
+</html>
