@@ -14,7 +14,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: cd contracts && npm ci && npx hardhat test
+      - run: cd contracts && npm ci && npx hardhat compile && npx hardhat test && SOLIDITY_COVERAGE=true npx hardhat coverage
 
   verifier:
     runs-on: ubuntu-latest
@@ -32,4 +32,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: cd frontend && npm ci && npm run build
+      - run: cd frontend && npm ci && npx tsc --noEmit && npm run build
