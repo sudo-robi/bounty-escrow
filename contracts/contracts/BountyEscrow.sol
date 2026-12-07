@@ -4,6 +4,8 @@ pragma solidity ^0.8.24;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
+import {Ownable2Step, Ownable} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 
 /**
  * @title BountyEscrow
@@ -11,7 +13,7 @@ import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol
  *         authorisation, deterministic CI evidence hashing, challenge windows,
  *         human override, and explicit state machine transitions.
  */
-contract BountyEscrow is ReentrancyGuard {
+contract BountyEscrow is ReentrancyGuard, Pausable, Ownable2Step {
     using SafeERC20 for IERC20;
 
     enum BountyState {
@@ -62,6 +64,7 @@ contract BountyEscrow is ReentrancyGuard {
         uint256 bountyExpiry;
         uint256 challengeWindow;
         uint256 challengeDeadline;
+        uint256 disputeDeadline;
         bytes32 repoHash;
         string title;
         BountyState state;
@@ -78,6 +81,7 @@ contract BountyEscrow is ReentrancyGuard {
 
     uint256 public constant MAX_FEE_BPS = 1000;
     uint256 public constant BPS_DENOMINATOR = 10_000;
+    uint256 public constant DISPUTE_TIMEOUT = 7 days;
 
     mapping(uint256 => Bounty) private _bounties;
     mapping(bytes32 => bool) public usedAttestations;
@@ -182,7 +186,11 @@ contract BountyEscrow is ReentrancyGuard {
     error FeeOnTransferNotSupported();
     error SubmissionMismatch();
 
-    constructor(address _token, address _feeRecipient, uint256 _feeBps) {
+    constructor(
+        address _token,
+        address _feeRecipient,
+        uint256 _feeBps
+    ) Ownable(msg.sender) {
         if (_token == address(0) || _feeRecipient == address(0)) {
             revert InvalidAddress();
         }
@@ -201,7 +209,7 @@ contract BountyEscrow is ReentrancyGuard {
         uint256 challengeWindow,
         address arbitrator,
         string calldata title
-    ) external returns (uint256 bountyId) {
+    ) external whenNotPaused returns (uint256 bountyId) {
         if (repoHash == bytes32(0)) revert InvalidMetadata();
         if (bytes(title).length == 0 || bytes(title).length > 160) revert InvalidMetadata();
         if (bountyExpiry <= block.timestamp) revert InvalidExpiry();
@@ -232,7 +240,7 @@ contract BountyEscrow is ReentrancyGuard {
     /**
      * @notice Fund a `Created` bounty with tUSD8.
      */
-    function fundBounty(uint256 bountyId, uint256 amount) external nonReentrant {
+    function fundBounty(uint256 bountyId, uint256 amount) external nonReentrant whenNotPaused {
         Bounty storage b = _bounties[bountyId];
         if (msg.sender != b.creator) revert Unauthorized();
         if (b.state != BountyState.Created) {
@@ -306,7 +314,7 @@ contract BountyEscrow is ReentrancyGuard {
         uint256 bountyId,
         uint256 prNumber,
         string calldata commitSha
-    ) external {
+    ) external whenNotPaused {
         Bounty storage b = _bounties[bountyId];
         if (
             b.state != BountyState.Funded && b.state != BountyState.Rejected
@@ -487,7 +495,25 @@ contract BountyEscrow is ReentrancyGuard {
         }
 
         b.state = BountyState.Disputed;
+        b.disputeDeadline = block.timestamp + DISPUTE_TIMEOUT;
         emit BountyDisputed(bountyId, msg.sender, reasonHash);
+    }
+
+    /**
+     * @notice Recover escrowed funds if arbitrator fails to resolve before DISPUTE_TIMEOUT.
+     */
+    function claimDisputeTimeout(uint256 bountyId) external nonReentrant {
+        Bounty storage b = _bounties[bountyId];
+        if (b.state != BountyState.Disputed) {
+            revert InvalidState(b.state, BountyState.Disputed);
+        }
+        if (block.timestamp < b.disputeDeadline) {
+            revert ChallengeWindowActive(b.disputeDeadline);
+        }
+        uint256 refundAmount = b.amount;
+        b.state = BountyState.Refunded;
+        token.safeTransfer(b.creator, refundAmount);
+        emit BountyRefunded(bountyId, b.creator, refundAmount);
     }
 
     /**
@@ -536,6 +562,7 @@ contract BountyEscrow is ReentrancyGuard {
         if (
             b.state != BountyState.Funded &&
             b.state != BountyState.Submitted &&
+            b.state != BountyState.Verifying &&
             b.state != BountyState.Rejected &&
             b.state != BountyState.Expired
         ) {
@@ -585,6 +612,14 @@ contract BountyEscrow is ReentrancyGuard {
         }
         b.state = BountyState.Cancelled;
         emit BountyCancelled(bountyId, msg.sender);
+    }
+
+    function pause() external onlyOwner {
+        _pause();
+    }
+
+    function unpause() external onlyOwner {
+        _unpause();
     }
 
     function _requireActiveVerifier(Bounty storage b) internal view {

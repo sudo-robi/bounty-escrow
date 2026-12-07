@@ -26,8 +26,8 @@ const GITHUB_TOKEN = process.env.GITHUB_TOKEN || "";
 
 const ESCROW_ABI = parseAbi([
   "function submitVerification(uint256 bountyId, uint256 prNumber, string commitSha, bytes32 evidenceHash, bool passed, uint256 payoutAmount) external",
-  "function getBounty(uint256 bountyId) external view returns ((uint256 id, address creator, address contributor, address arbitrator, uint256 amount, uint256 payoutAmount, uint256 bountyExpiry, uint256 challengeWindow, uint256 challengeDeadline, bytes32 repoHash, string title, uint8 state, (address verifier, uint256 maxPayout, uint256 expiry, uint256 policyVersion, bool revoked) policy, (uint256 prNumber, string commitSha, uint256 submittedAt, uint256 revision) submission, (bytes32 repoHash, uint256 prNumber, string commitSha, bytes32 evidenceHash, bool passed, uint256 verifiedAt) latestEvidence))",
-  "function getBounties(uint256 offset, uint256 limit) external view returns ((uint256 id, address creator, address contributor, address arbitrator, uint256 amount, uint256 payoutAmount, uint256 bountyExpiry, uint256 challengeWindow, uint256 challengeDeadline, bytes32 repoHash, string title, uint8 state, (address verifier, uint256 maxPayout, uint256 expiry, uint256 policyVersion, bool revoked) policy, (uint256 prNumber, string commitSha, uint256 submittedAt, uint256 revision) submission, (bytes32 repoHash, uint256 prNumber, string commitSha, bytes32 evidenceHash, bool passed, uint256 verifiedAt) latestEvidence)[])",
+  "function getBounty(uint256 bountyId) external view returns ((uint256 id, address creator, address contributor, address arbitrator, uint256 amount, uint256 payoutAmount, uint256 bountyExpiry, uint256 challengeWindow, uint256 challengeDeadline, uint256 disputeDeadline, bytes32 repoHash, string title, uint8 state, (address verifier, uint256 maxPayout, uint256 expiry, uint256 policyVersion, bool revoked) policy, (uint256 prNumber, string commitSha, uint256 submittedAt, uint256 revision) submission, (bytes32 repoHash, uint256 prNumber, string commitSha, bytes32 evidenceHash, bool passed, uint256 verifiedAt) latestEvidence))",
+  "function getBounties(uint256 offset, uint256 limit) external view returns ((uint256 id, address creator, address contributor, address arbitrator, uint256 amount, uint256 payoutAmount, uint256 bountyExpiry, uint256 challengeWindow, uint256 challengeDeadline, uint256 disputeDeadline, bytes32 repoHash, string title, uint8 state, (address verifier, uint256 maxPayout, uint256 expiry, uint256 policyVersion, bool revoked) policy, (uint256 prNumber, string commitSha, uint256 submittedAt, uint256 revision) submission, (bytes32 repoHash, uint256 prNumber, string commitSha, bytes32 evidenceHash, bool passed, uint256 verifiedAt) latestEvidence)[])",
   "function collectedFees() external view returns (uint256)",
   "function feeBps() external view returns (uint256)",
   "function feeRecipient() external view returns (address)",
@@ -141,30 +141,43 @@ app.post("/webhook/github", async (req: any, res: Response) => {
     const repoFullName: string = payload.repository?.full_name;
     const runId: number = payload.workflow_run?.id;
     const prNumber: number | undefined =
-      payload.workflow_run?.pull_requests?.[0]?.number ||
-      Number(req.header("x-bounty-pr") || 0);
-    const bountyId = BigInt(req.header("x-bounty-id") || 1);
+      payload.workflow_run?.pull_requests?.[0]?.number;
+    const deliveryId = req.header("x-github-delivery");
 
     if (!repoFullName || !runId || !prNumber) {
-      return res.status(400).json({ error: "Missing repo, runId, or prNumber" });
+      return res.status(400).json({ error: "Missing repo, runId, or prNumber in workflow_run" });
     }
 
-    // Independent GitHub API verification
+    const db = loadDb();
+    if (deliveryId && db.deliveries[deliveryId]) {
+      return res.status(200).json({ deduplicated: true, deliveryId });
+    }
+
+    // Independent GitHub API verification + paginated PR file inspection
     const runData = await fetchGitHubJson(
       `https://api.github.com/repos/${repoFullName}/actions/runs/${runId}`
     );
-    const prFiles = await fetchGitHubJson(
-      `https://api.github.com/repos/${repoFullName}/pulls/${prNumber}/files`
-    );
+    const prFiles: any[] = [];
+    for (let page = 1; page <= 10; page++) {
+      const batch = await fetchGitHubJson(
+        `https://api.github.com/repos/${repoFullName}/pulls/${prNumber}/files?per_page=100&page=${page}`
+      );
+      if (!Array.isArray(batch) || batch.length === 0) break;
+      prFiles.push(...batch);
+      if (batch.length < 100) break;
+    }
 
-    const touchedWorkflowOrTests = Array.isArray(prFiles)
-      ? prFiles.some(
-          (f: any) =>
-            typeof f.filename === "string" &&
-            (f.filename.startsWith(".github/workflows/") ||
-              f.filename.includes(".test."))
-        )
-      : false;
+    const suspiciousFilePattern = (filename: string) =>
+      filename.startsWith(".github/workflows/") ||
+      filename.includes(".test.") ||
+      filename.includes(".spec.") ||
+      filename === "package.json" ||
+      filename === "package-lock.json" ||
+      filename.startsWith("hardhat.config");
+
+    const touchedWorkflowOrTests = prFiles.some(
+      (f: any) => typeof f.filename === "string" && suspiciousFilePattern(f.filename)
+    );
 
     const passed =
       runData.conclusion === "success" && !touchedWorkflowOrTests;
@@ -195,14 +208,27 @@ app.post("/webhook/github", async (req: any, res: Response) => {
     }
     const walletClient = createWalletClient({ account, transport });
 
-    const bounty: any = await publicClient.readContract({
+    const repoHash = keccak256(toHex(repoFullName));
+    const allBounties: any = await publicClient.readContract({
       address: ESCROW_ADDRESS,
       abi: ESCROW_ABI,
-      functionName: "getBounty",
-      args: [bountyId],
+      functionName: "getBounties",
+      args: [0n, 100n],
     });
-
-    const payoutAmount = passed ? bounty.policy.maxPayout : 0n;
+    const matched = allBounties.find(
+      (b: any) =>
+        b.repoHash.toLowerCase() === repoHash.toLowerCase() &&
+        Number(b.submission.prNumber) === prNumber &&
+        b.submission.commitSha === commitSha &&
+        (b.state === 2 || b.state === 3) // Submitted or Verifying
+    );
+    if (!matched) {
+      return res.status(404).json({
+        error: "No matching active on-chain bounty submission for repo/PR/commit",
+      });
+    }
+    const bountyId = matched.id as bigint;
+    const payoutAmount = passed ? matched.policy.maxPayout : 0n;
 
     const txHash = await walletClient.writeContract({
       chain: {

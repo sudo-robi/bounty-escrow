@@ -320,4 +320,55 @@ describe("BountyEscrow", function () {
       )
     ).to.be.rejected;
   });
+
+  it("supports dispute timeout recovery and emergency pause without blocking refunds", async function () {
+    const {
+      token,
+      escrow,
+      creator,
+      contributor,
+      verifier,
+      arbitrator,
+      amount,
+      repoHash,
+      bountyExpiry,
+      challengeWindow,
+    } = await deployFixture();
+
+    const balBefore = await token.read.balanceOf([creator.account.address]);
+
+    await escrow.write.createBounty(
+      [repoHash, bountyExpiry, challengeWindow, arbitrator.account.address, "Timeout test"],
+      { account: creator.account }
+    );
+    await escrow.write.fundBounty([1n, amount], { account: creator.account });
+    await escrow.write.authorizeVerifier(
+      [1n, verifier.account.address, amount, bountyExpiry],
+      { account: creator.account }
+    );
+    await escrow.write.submitWork([1n, 88n, "sha88"], {
+      account: contributor.account,
+    });
+    await escrow.write.submitVerification(
+      [1n, 88n, "sha88", keccak256(toHex("ev88")), true, amount],
+      { account: verifier.account }
+    );
+    await escrow.write.disputeBounty([1n, keccak256(toHex("bad-fix"))], {
+      account: creator.account,
+    });
+
+    // Pause contract -> createBounty blocked, but claimDisputeTimeout still works after 7 days
+    await escrow.write.pause({ account: creator.account });
+    await expect(
+      escrow.write.createBounty(
+        [repoHash, bountyExpiry, challengeWindow, arbitrator.account.address, "Blocked"],
+        { account: creator.account }
+      )
+    ).to.be.rejected;
+
+    await time.increase(7n * 24n * 3600n + 1n);
+    await escrow.write.claimDisputeTimeout([1n], { account: creator.account });
+
+    expect(await token.read.balanceOf([creator.account.address])).to.equal(balBefore);
+  });
 });
