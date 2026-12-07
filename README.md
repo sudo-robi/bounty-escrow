@@ -36,7 +36,7 @@ stateDiagram-v2
 ---
 
 ## Project Structure
-- `contracts/` — `BountyEscrow.sol`, `MockTUSD8.sol`, Hardhat deployment & test suite (`9 passing`).
+- `contracts/` — `BountyEscrow.sol`, `MockTUSD8.sol`, Hardhat deployment & test suite (`11 passing`).
 - `verifier/` — Express + `viem` GitHub Actions webhook & API verifier service.
 - `frontend/` — React + Vite + `viem` web interface.
 

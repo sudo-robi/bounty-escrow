@@ -465,4 +465,66 @@ describe("BountyEscrow", function () {
     const emptyPage = await escrow.read.getBounties([5n, 10n]);
     expect(emptyPage.length).to.equal(0);
   });
+
+  it("enforces all authorization, metadata, and state-transition branches", async function () {
+    const {
+      escrow,
+      creator,
+      contributor,
+      verifier,
+      arbitrator,
+      other,
+      amount,
+      repoHash,
+      bountyExpiry,
+      challengeWindow,
+    } = await deployFixture();
+
+    const zeroAddr = "0x0000000000000000000000000000000000000000" as const;
+    const zeroHash = "0x0000000000000000000000000000000000000000000000000000000000000000" as const;
+
+    // Invalid createBounty inputs
+    await expect(
+      escrow.write.createBounty([zeroHash, bountyExpiry, challengeWindow, arbitrator.account.address, "T"], { account: creator.account })
+    ).to.be.rejected;
+    await expect(
+      escrow.write.createBounty([repoHash, bountyExpiry, challengeWindow, arbitrator.account.address, ""], { account: creator.account })
+    ).to.be.rejected;
+    await expect(
+      escrow.write.createBounty([repoHash, 1n, challengeWindow, arbitrator.account.address, "T"], { account: creator.account })
+    ).to.be.rejected;
+    await expect(
+      escrow.write.createBounty([repoHash, bountyExpiry, challengeWindow, zeroAddr, "T"], { account: creator.account })
+    ).to.be.rejected;
+
+    await escrow.write.createBounty([repoHash, bountyExpiry, challengeWindow, arbitrator.account.address, "Valid"], { account: creator.account });
+
+    // Unauthorized/zero fundBounty
+    await expect(escrow.write.fundBounty([1n, amount], { account: other.account })).to.be.rejected;
+    await expect(escrow.write.fundBounty([1n, 0n], { account: creator.account })).to.be.rejected;
+
+    await escrow.write.fundBounty([1n, amount], { account: creator.account });
+    // Repeated funding
+    await expect(escrow.write.fundBounty([1n, amount], { account: creator.account })).to.be.rejected;
+
+    // Invalid authorizeVerifier
+    await expect(escrow.write.authorizeVerifier([1n, zeroAddr, amount, bountyExpiry], { account: creator.account })).to.be.rejected;
+    await expect(escrow.write.authorizeVerifier([1n, verifier.account.address, amount, bountyExpiry + 100n], { account: creator.account })).to.be.rejected;
+    await escrow.write.authorizeVerifier([1n, verifier.account.address, amount, bountyExpiry], { account: creator.account });
+
+    // Unauthorized pause/unpause & withdrawFees
+    await expect(escrow.write.pause({ account: other.account })).to.be.rejected;
+    await expect(escrow.write.withdrawFees({ account: other.account })).to.be.rejected;
+    await expect(escrow.write.withdrawFees({ account: arbitrator.account })).to.be.rejected;
+
+    // Claim refund before expiry fails
+    await expect(escrow.write.claimRefund([1n], { account: creator.account })).to.be.rejected;
+    await expect(escrow.write.claimRefund([1n], { account: other.account })).to.be.rejected;
+
+    // Submit work & approveAndPay waiver
+    await escrow.write.submitWork([1n, 300n, "sha300"], { account: contributor.account });
+    await escrow.write.submitVerification([1n, 300n, "sha300", keccak256(toHex("ev300")), true, amount], { account: verifier.account });
+    await expect(escrow.write.approveAndPay([1n], { account: other.account })).to.be.rejected;
+    await escrow.write.approveAndPay([1n], { account: creator.account });
+  });
 });
