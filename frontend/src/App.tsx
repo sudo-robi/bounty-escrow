@@ -136,6 +136,7 @@ export default function App() {
         args: [repoHash, expiry, challengeWindow, arbitratorAddr as `0x${string}`, title],
       });
       const receipt1 = await publicClient.waitForTransactionReceipt({ hash: tx1 });
+      if (receipt1.status !== "success") throw new Error("createBounty reverted on-chain");
       let id: bigint | null = null;
       for (const log of receipt1.logs) {
         try {
@@ -195,7 +196,8 @@ export default function App() {
       const wc = await getWalletClient();
       setStatus(`${label}...`);
       const tx = await fn(wc);
-      await publicClient.waitForTransactionReceipt({ hash: tx });
+      const receipt = await publicClient.waitForTransactionReceipt({ hash: tx });
+      if (receipt.status !== "success") throw new Error(`${label} reverted on-chain`);
       setStatus(`${label} confirmed — tx: ${tx}`);
       await loadBounty();
     } catch (e: any) {
