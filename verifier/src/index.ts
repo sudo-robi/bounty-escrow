@@ -1,0 +1,197 @@
+import crypto from "node:crypto";
+import express, { Request, Response } from "express";
+import dotenv from "dotenv";
+import {
+  createPublicClient,
+  createWalletClient,
+  http,
+  keccak256,
+  toHex,
+  parseAbi,
+} from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+
+dotenv.config();
+
+const PORT = Number(process.env.PORT || 4001);
+const RPC_URL = process.env.RPC_URL || "http://127.0.0.1:8545";
+const CHAIN_ID = Number(process.env.CHAIN_ID || 31337);
+const ESCROW_ADDRESS = process.env.ESCROW_ADDRESS as `0x${string}`;
+const VERIFIER_PRIVATE_KEY = process.env.VERIFIER_PRIVATE_KEY as `0x${string}`;
+const GITHUB_WEBHOOK_SECRET = process.env.GITHUB_WEBHOOK_SECRET || "";
+const GITHUB_TOKEN = process.env.GITHUB_TOKEN || "";
+
+const ESCROW_ABI = parseAbi([
+  "function submitVerification(uint256 bountyId, uint256 prNumber, string commitSha, bytes32 evidenceHash, bool passed, uint256 payoutAmount) external",
+  "function getBounty(uint256 bountyId) external view returns ((uint256 id, address creator, address contributor, address arbitrator, uint256 amount, uint256 payoutAmount, uint256 bountyExpiry, uint256 challengeWindow, uint256 challengeDeadline, bytes32 repoHash, string title, uint8 state, (address verifier, uint256 maxPayout, uint256 expiry, bool revoked) policy, (bytes32 repoHash, uint256 prNumber, string commitSha, bytes32 evidenceHash, bool passed, uint256 verifiedAt) latestEvidence))",
+]);
+
+function verifyGitHubSignature(
+  rawBody: Buffer,
+  signatureHeader: string | undefined,
+  secret: string
+): boolean {
+  if (!secret) return false;
+  if (!signatureHeader || !signatureHeader.startsWith("sha256=")) return false;
+  const expected =
+    "sha256=" +
+    crypto.createHmac("sha256", secret).update(rawBody).digest("hex");
+  const a = Buffer.from(expected);
+  const b = Buffer.from(signatureHeader);
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+async function fetchGitHubJson(url: string): Promise<any> {
+  const headers: Record<string, string> = {
+    Accept: "application/vnd.github+json",
+    "User-Agent": "BountyEscrow-Verifier",
+  };
+  if (GITHUB_TOKEN) {
+    headers.Authorization = `Bearer ${GITHUB_TOKEN}`;
+  }
+  const res = await fetch(url, { headers });
+  if (!res.ok) {
+    throw new Error(`GitHub API ${res.status}: ${await res.text()}`);
+  }
+  return res.json();
+}
+
+const app = express();
+
+// Capture raw body for HMAC-SHA256 verification
+app.use(
+  express.json({
+    verify: (req: any, _res, buf) => {
+      req.rawBody = buf;
+    },
+  })
+);
+
+app.get("/health", (_req: Request, res: Response) => {
+  const account = VERIFIER_PRIVATE_KEY
+    ? privateKeyToAccount(VERIFIER_PRIVATE_KEY).address
+    : null;
+  res.json({
+    status: "ok",
+    verifier: account,
+    chainId: CHAIN_ID,
+    escrowAddress: ESCROW_ADDRESS || null,
+  });
+});
+
+app.post("/webhook/github", async (req: any, res: Response) => {
+  try {
+    const sig = req.header("x-hub-signature-256");
+    if (!verifyGitHubSignature(req.rawBody, sig, GITHUB_WEBHOOK_SECRET)) {
+      return res.status(401).json({ error: "Invalid webhook signature" });
+    }
+
+    const event = req.header("x-github-event");
+    if (event !== "workflow_run") {
+      return res.status(200).json({ ignored: true, event });
+    }
+
+    const payload = req.body;
+    if (payload.action !== "completed") {
+      return res.status(200).json({ ignored: true, action: payload.action });
+    }
+
+    const repoFullName: string = payload.repository?.full_name;
+    const runId: number = payload.workflow_run?.id;
+    const prNumber: number | undefined =
+      payload.workflow_run?.pull_requests?.[0]?.number ||
+      Number(req.header("x-bounty-pr") || 0);
+    const bountyId = BigInt(req.header("x-bounty-id") || 1);
+
+    if (!repoFullName || !runId || !prNumber) {
+      return res.status(400).json({ error: "Missing repo, runId, or prNumber" });
+    }
+
+    // Independent GitHub API verification
+    const runData = await fetchGitHubJson(
+      `https://api.github.com/repos/${repoFullName}/actions/runs/${runId}`
+    );
+    const prFiles = await fetchGitHubJson(
+      `https://api.github.com/repos/${repoFullName}/pulls/${prNumber}/files`
+    );
+
+    const touchedWorkflowOrTests = Array.isArray(prFiles)
+      ? prFiles.some(
+          (f: any) =>
+            typeof f.filename === "string" &&
+            (f.filename.startsWith(".github/workflows/") ||
+              f.filename.includes(".test."))
+        )
+      : false;
+
+    const passed =
+      runData.conclusion === "success" && !touchedWorkflowOrTests;
+
+    const commitSha: string = runData.head_sha;
+    const evidencePayload = JSON.stringify({
+      repo: repoFullName,
+      prNumber,
+      commitSha,
+      runId,
+      conclusion: runData.conclusion,
+      touchedWorkflowOrTests,
+    });
+    const evidenceHash = keccak256(toHex(evidencePayload));
+
+    if (!ESCROW_ADDRESS || !VERIFIER_PRIVATE_KEY) {
+      return res.status(500).json({ error: "Verifier not configured" });
+    }
+
+    const account = privateKeyToAccount(VERIFIER_PRIVATE_KEY);
+    const transport = http(RPC_URL);
+    const publicClient = createPublicClient({ transport });
+    const walletClient = createWalletClient({ account, transport });
+
+    const bounty: any = await publicClient.readContract({
+      address: ESCROW_ADDRESS,
+      abi: ESCROW_ABI,
+      functionName: "getBounty",
+      args: [bountyId],
+    });
+
+    const payoutAmount = passed ? bounty.policy.maxPayout : 0n;
+
+    const txHash = await walletClient.writeContract({
+      chain: {
+        id: CHAIN_ID,
+        name: "Aevum",
+        nativeCurrency: { name: "QDay", symbol: "QDAY", decimals: 18 },
+        rpcUrls: { default: { http: [RPC_URL] } },
+      },
+      address: ESCROW_ADDRESS,
+      abi: ESCROW_ABI,
+      functionName: "submitVerification",
+      args: [
+        bountyId,
+        BigInt(prNumber),
+        commitSha,
+        evidenceHash,
+        passed,
+        payoutAmount,
+      ],
+    });
+
+    return res.json({
+      txHash,
+      bountyId: bountyId.toString(),
+      prNumber,
+      commitSha,
+      evidenceHash,
+      passed,
+      payoutAmount: payoutAmount.toString(),
+    });
+  } catch (err: any) {
+    console.error("Webhook error:", err);
+    return res.status(500).json({ error: err.message || "Internal error" });
+  }
+});
+
+app.listen(PORT, () => {
+  console.log(`BountyEscrow Verifier listening on :${PORT}`);
+});

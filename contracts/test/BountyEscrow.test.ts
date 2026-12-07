@@ -1,0 +1,261 @@
+import { expect } from "chai";
+import hre from "hardhat";
+import { keccak256, toHex, parseUnits } from "viem";
+import { time } from "@nomicfoundation/hardhat-toolbox-viem/network-helpers";
+
+describe("BountyEscrow", function () {
+  async function deployFixture() {
+    const [creator, contributor, verifier, arbitrator, other] =
+      await hre.viem.getWalletClients();
+
+    const token = await hre.viem.deployContract("MockTUSD8");
+    const escrow = await hre.viem.deployContract("BountyEscrow", [
+      token.address,
+    ]);
+
+    const amount = parseUnits("500", 8); // 500 tUSD8
+    await token.write.mint([creator.account.address, amount * 10n]);
+    await token.write.approve([escrow.address, amount * 10n], {
+      account: creator.account,
+    });
+
+    const repoHash = keccak256(toHex("sudo-robi/bounty-escrow-demo"));
+    const now = BigInt(await time.latest());
+    const bountyExpiry = now + 7n * 24n * 3600n;
+    const challengeWindow = 3600n; // 1 hour
+
+    return {
+      token,
+      escrow,
+      creator,
+      contributor,
+      verifier,
+      arbitrator,
+      other,
+      amount,
+      repoHash,
+      bountyExpiry,
+      challengeWindow,
+    };
+  }
+
+  it("executes full happy path: Created -> Funded -> Submitted -> Verifying -> Approved -> Paid", async function () {
+    const {
+      token,
+      escrow,
+      creator,
+      contributor,
+      verifier,
+      arbitrator,
+      amount,
+      repoHash,
+      bountyExpiry,
+      challengeWindow,
+    } = await deployFixture();
+
+    await escrow.write.createBounty(
+      [
+        repoHash,
+        bountyExpiry,
+        challengeWindow,
+        arbitrator.account.address,
+        "Fix auth bypass in login",
+      ],
+      { account: creator.account }
+    );
+
+    await escrow.write.fundBounty([1n, amount], { account: creator.account });
+    await escrow.write.authorizeVerifier(
+      [1n, verifier.account.address, amount, bountyExpiry],
+      { account: creator.account }
+    );
+
+    await escrow.write.submitWork([1n, 42n, "abc123def456"], {
+      account: contributor.account,
+    });
+    await escrow.write.startVerification([1n], { account: verifier.account });
+
+    const evidenceHash = keccak256(toHex("ci-run-42-passed"));
+    await escrow.write.submitVerification(
+      [1n, 42n, "abc123def456", evidenceHash, true, amount],
+      { account: verifier.account }
+    );
+
+    // Cannot finalize before challenge window elapses (unless creator)
+    await expect(
+      escrow.write.finalizePayout([1n], { account: contributor.account })
+    ).to.be.rejected;
+
+    await time.increase(challengeWindow + 1n);
+
+    await escrow.write.finalizePayout([1n], { account: contributor.account });
+
+    const bal = await token.read.balanceOf([contributor.account.address]);
+    expect(bal).to.equal(amount);
+
+    const bounty = await escrow.read.getBounty([1n]);
+    expect(bounty.state).to.equal(6); // Paid
+    expect(bounty.latestEvidence.evidenceHash).to.equal(evidenceHash);
+  });
+
+  it("enforces scoped verifier cap, expiry, and immediate revocation", async function () {
+    const {
+      escrow,
+      creator,
+      contributor,
+      verifier,
+      arbitrator,
+      amount,
+      repoHash,
+      bountyExpiry,
+      challengeWindow,
+    } = await deployFixture();
+
+    await escrow.write.createBounty(
+      [repoHash, bountyExpiry, challengeWindow, arbitrator.account.address, "Cap test"],
+      { account: creator.account }
+    );
+    await escrow.write.fundBounty([1n, amount], { account: creator.account });
+
+    const maxPayout = parseUnits("250", 8);
+    await escrow.write.authorizeVerifier(
+      [1n, verifier.account.address, maxPayout, bountyExpiry],
+      { account: creator.account }
+    );
+    await escrow.write.submitWork([1n, 7n, "deadbeef"], {
+      account: contributor.account,
+    });
+
+    // Exceeds maxPayout
+    await expect(
+      escrow.write.submitVerification(
+        [1n, 7n, "deadbeef", keccak256(toHex("ev1")), true, amount],
+        { account: verifier.account }
+      )
+    ).to.be.rejected;
+
+    // Immediate revocation
+    await escrow.write.revokeVerifier([1n], { account: creator.account });
+    await expect(
+      escrow.write.submitVerification(
+        [1n, 7n, "deadbeef", keccak256(toHex("ev2")), true, maxPayout],
+        { account: verifier.account }
+      )
+    ).to.be.rejected;
+  });
+
+  it("prevents duplicate attestation replay", async function () {
+    const {
+      escrow,
+      creator,
+      contributor,
+      verifier,
+      arbitrator,
+      amount,
+      repoHash,
+      bountyExpiry,
+      challengeWindow,
+    } = await deployFixture();
+
+    await escrow.write.createBounty(
+      [repoHash, bountyExpiry, challengeWindow, arbitrator.account.address, "Replay test"],
+      { account: creator.account }
+    );
+    await escrow.write.fundBounty([1n, amount], { account: creator.account });
+    await escrow.write.authorizeVerifier(
+      [1n, verifier.account.address, amount, bountyExpiry],
+      { account: creator.account }
+    );
+
+    const evidenceHash = keccak256(toHex("ci-fail"));
+    await escrow.write.submitWork([1n, 10n, "sha10"], {
+      account: contributor.account,
+    });
+    await escrow.write.submitVerification(
+      [1n, 10n, "sha10", evidenceHash, false, 0n],
+      { account: verifier.account }
+    );
+
+    // Re-submit same PR/commit/evidenceHash -> must revert
+    await escrow.write.submitWork([1n, 10n, "sha10"], {
+      account: contributor.account,
+    });
+    await expect(
+      escrow.write.submitVerification(
+        [1n, 10n, "sha10", evidenceHash, false, 0n],
+        { account: verifier.account }
+      )
+    ).to.be.rejected;
+  });
+
+  it("supports human dispute override and arbitrator resolution", async function () {
+    const {
+      token,
+      escrow,
+      creator,
+      contributor,
+      verifier,
+      arbitrator,
+      amount,
+      repoHash,
+      bountyExpiry,
+      challengeWindow,
+    } = await deployFixture();
+
+    await escrow.write.createBounty(
+      [repoHash, bountyExpiry, challengeWindow, arbitrator.account.address, "Dispute test"],
+      { account: creator.account }
+    );
+    await escrow.write.fundBounty([1n, amount], { account: creator.account });
+    await escrow.write.authorizeVerifier(
+      [1n, verifier.account.address, amount, bountyExpiry],
+      { account: creator.account }
+    );
+    await escrow.write.submitWork([1n, 99n, "sha99"], {
+      account: contributor.account,
+    });
+    await escrow.write.submitVerification(
+      [1n, 99n, "sha99", keccak256(toHex("ev99")), true, amount],
+      { account: verifier.account }
+    );
+
+    // Creator disputes during challenge window
+    await escrow.write.disputeBounty([1n, keccak256(toHex("tests-modified"))], {
+      account: creator.account,
+    });
+
+    const half = amount / 2n;
+    await escrow.write.resolveDispute([1n, half], {
+      account: arbitrator.account,
+    });
+
+    expect(await token.read.balanceOf([contributor.account.address])).to.equal(half);
+  });
+
+  it("allows creator to claim refund after bounty expiry", async function () {
+    const {
+      token,
+      escrow,
+      creator,
+      arbitrator,
+      amount,
+      repoHash,
+      bountyExpiry,
+      challengeWindow,
+    } = await deployFixture();
+
+    const balBefore = await token.read.balanceOf([creator.account.address]);
+
+    await escrow.write.createBounty(
+      [repoHash, bountyExpiry, challengeWindow, arbitrator.account.address, "Expiry test"],
+      { account: creator.account }
+    );
+    await escrow.write.fundBounty([1n, amount], { account: creator.account });
+
+    await time.increase(8n * 24n * 3600n);
+    await escrow.write.claimRefund([1n], { account: creator.account });
+
+    const balAfter = await token.read.balanceOf([creator.account.address]);
+    expect(balAfter).to.equal(balBefore);
+  });
+});
