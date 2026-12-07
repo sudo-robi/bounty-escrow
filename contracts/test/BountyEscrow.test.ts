@@ -371,4 +371,52 @@ describe("BountyEscrow", function () {
 
     expect(await token.read.balanceOf([creator.account.address])).to.equal(balBefore);
   });
+
+  it("enforces exact timestamp boundaries and integer fee rounding invariants", async function () {
+    const {
+      token,
+      escrow,
+      creator,
+      contributor,
+      verifier,
+      arbitrator,
+      repoHash,
+      bountyExpiry,
+      challengeWindow,
+    } = await deployFixture();
+
+    const smallAmount = 100n; // 0.000100 tUSD8
+    await escrow.write.createBounty(
+      [repoHash, bountyExpiry, challengeWindow, arbitrator.account.address, "Rounding & boundary"],
+      { account: creator.account }
+    );
+    await escrow.write.fundBounty([1n, smallAmount], { account: creator.account });
+    await escrow.write.authorizeVerifier(
+      [1n, verifier.account.address, smallAmount, bountyExpiry],
+      { account: creator.account }
+    );
+    await escrow.write.submitWork([1n, 101n, "sha101"], {
+      account: contributor.account,
+    });
+    await escrow.write.submitVerification(
+      [1n, 101n, "sha101", keccak256(toHex("ev101")), true, smallAmount],
+      { account: verifier.account }
+    );
+
+    const b = await escrow.read.getBounty([1n]);
+    await time.increaseTo(b.challengeDeadline);
+    await escrow.write.finalizePayout([1n], { account: contributor.account });
+
+    const expectedFee = (smallAmount * 250n) / 10_000n; // 2
+    const contribBal = await token.read.balanceOf([contributor.account.address]);
+    const fees = await escrow.read.collectedFees();
+    expect(contribBal).to.equal(smallAmount - expectedFee);
+    expect(fees).to.equal(expectedFee);
+    expect(contribBal + fees).to.equal(smallAmount);
+
+    // Cannot finalize twice
+    await expect(
+      escrow.write.finalizePayout([1n], { account: contributor.account })
+    ).to.be.rejected;
+  });
 });
