@@ -21,24 +21,21 @@ function verifyGitHubSignature(
   return crypto.timingSafeEqual(a, b);
 }
 
-const suspiciousFilePattern = (filename: string) =>
-  filename.startsWith(".github/") ||
-  filename.startsWith("test/") ||
-  filename.startsWith("tests/") ||
-  filename.startsWith("__tests__/") ||
-  filename.startsWith("spec/") ||
-  filename.startsWith("scripts/") ||
-  filename.includes(".test.") ||
-  filename.includes(".spec.") ||
-  filename === "package.json" ||
-  filename === "package-lock.json" ||
-  filename === "yarn.lock" ||
-  filename === "pnpm-lock.yaml" ||
-  filename === "foundry.toml" ||
-  filename === "Makefile" ||
-  filename === "Dockerfile" ||
-  filename.startsWith("tsconfig") ||
-  filename.startsWith("hardhat.config");
+const suspiciousFilePattern = (rawFilename: string) => {
+  const normalized = rawFilename.replace(/\\/g, "/").toLowerCase();
+  const segments = normalized.split("/").filter(Boolean);
+  const basename = segments[segments.length - 1] || "";
+  const sensitiveDirs = new Set([".github", "test", "tests", "__tests__", "spec", "scripts"]);
+  if (segments.slice(0, -1).some((s) => sensitiveDirs.has(s))) return true;
+  const sensitiveFiles = new Set([
+    "package.json", "package-lock.json", "yarn.lock", "pnpm-lock.yaml",
+    "foundry.toml", "makefile", "dockerfile",
+  ]);
+  if (sensitiveFiles.has(basename)) return true;
+  if (basename.startsWith("tsconfig") || basename.startsWith("hardhat.config")) return true;
+  if (basename.includes(".test.") || basename.includes(".spec.")) return true;
+  return false;
+};
 
 test("HMAC-SHA256 webhook signature validation", () => {
   const secret = "test-webhook-secret";
@@ -53,9 +50,10 @@ test("HMAC-SHA256 webhook signature validation", () => {
 
 test("suspiciousFilePattern detects test/CI/config tampering", () => {
   assert.equal(suspiciousFilePattern(".github/workflows/ci.yml"), true);
-  assert.equal(suspiciousFilePattern("test/BountyEscrow.test.ts"), true);
-  assert.equal(suspiciousFilePattern("package.json"), true);
-  assert.equal(suspiciousFilePattern("hardhat.config.ts"), true);
+  assert.equal(suspiciousFilePattern("contracts/test/helpers.ts"), true);
+  assert.equal(suspiciousFilePattern("frontend\\package.json"), true);
+  assert.equal(suspiciousFilePattern("contracts/hardhat.config.ts"), true);
+  assert.equal(suspiciousFilePattern("FRONTEND/PACKAGE-LOCK.JSON"), true);
   assert.equal(suspiciousFilePattern("Dockerfile"), true);
   assert.equal(suspiciousFilePattern("src/auth.ts"), false);
 });

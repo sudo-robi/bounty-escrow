@@ -113,6 +113,30 @@ async function fetchAllOnChainBounties(publicClient: any): Promise<any[]> {
   return all;
 }
 
+export function isSuspiciousFile(rawFilename: string): boolean {
+  const normalized = rawFilename.replace(/\\/g, "/").toLowerCase();
+  const segments = normalized.split("/").filter(Boolean);
+  const basename = segments[segments.length - 1] || "";
+
+  const sensitiveDirs = new Set([".github", "test", "tests", "__tests__", "spec", "scripts"]);
+  if (segments.slice(0, -1).some((s) => sensitiveDirs.has(s))) return true;
+
+  const sensitiveFiles = new Set([
+    "package.json",
+    "package-lock.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+    "foundry.toml",
+    "makefile",
+    "dockerfile",
+  ]);
+  if (sensitiveFiles.has(basename)) return true;
+  if (basename.startsWith("tsconfig") || basename.startsWith("hardhat.config")) return true;
+  if (basename.includes(".test.") || basename.includes(".spec.")) return true;
+
+  return false;
+}
+
 function verifyGitHubSignature(
   rawBody: Buffer,
   signatureHeader: string | undefined,
@@ -262,6 +286,11 @@ app.post("/webhook/github", async (req: any, res: Response) => {
       `https://api.github.com/repos/${repoFullName}/pulls/${prNumber}`
     );
     const prAuthor: string | undefined = prDetails?.user?.login;
+    if (prDetails?.head?.sha && prDetails.head.sha !== runData.head_sha) {
+      return res.status(409).json({
+        error: "Stale workflow run: PR head SHA has moved past tested commit",
+      });
+    }
     const linked: any = sqlite
       .prepare("SELECT github_username FROM identity_links WHERE wallet = ?")
       .get(String(matched.contributor).toLowerCase());
@@ -280,27 +309,8 @@ app.post("/webhook/github", async (req: any, res: Response) => {
       if (batch.length < 100) break;
     }
 
-    const suspiciousFilePattern = (filename: string) =>
-      filename.startsWith(".github/") ||
-      filename.startsWith("test/") ||
-      filename.startsWith("tests/") ||
-      filename.startsWith("__tests__/") ||
-      filename.startsWith("spec/") ||
-      filename.startsWith("scripts/") ||
-      filename.includes(".test.") ||
-      filename.includes(".spec.") ||
-      filename === "package.json" ||
-      filename === "package-lock.json" ||
-      filename === "yarn.lock" ||
-      filename === "pnpm-lock.yaml" ||
-      filename === "foundry.toml" ||
-      filename === "Makefile" ||
-      filename === "Dockerfile" ||
-      filename.startsWith("tsconfig") ||
-      filename.startsWith("hardhat.config");
-
     const touchedWorkflowOrTests = prFiles.some(
-      (f: any) => typeof f.filename === "string" && suspiciousFilePattern(f.filename)
+      (f: any) => typeof f.filename === "string" && isSuspiciousFile(f.filename)
     );
 
     const passed =
