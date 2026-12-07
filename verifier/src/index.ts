@@ -25,6 +25,9 @@ const ESCROW_ADDRESS = process.env.ESCROW_ADDRESS as `0x${string}`;
 const VERIFIER_PRIVATE_KEY = process.env.VERIFIER_PRIVATE_KEY as `0x${string}`;
 const GITHUB_WEBHOOK_SECRET = process.env.GITHUB_WEBHOOK_SECRET || "";
 const GITHUB_TOKEN = process.env.GITHUB_TOKEN || "";
+const GITHUB_OAUTH_CLIENT_ID = process.env.GITHUB_OAUTH_CLIENT_ID || "";
+const GITHUB_OAUTH_CLIENT_SECRET = process.env.GITHUB_OAUTH_CLIENT_SECRET || "";
+const APP_DOMAIN = process.env.APP_DOMAIN || "bountyescrow.qday.info";
 
 const ESCROW_ABI = parseAbi([
   "function submitVerification(uint256 bountyId, uint256 prNumber, string commitSha, bytes32 evidenceHash, bool passed, uint256 payoutAmount) external",
@@ -55,7 +58,17 @@ sqlite.exec(`
     delivery_id TEXT PRIMARY KEY,
     bounty_id TEXT,
     state TEXT NOT NULL,
+    lease_expires_at INTEGER NOT NULL DEFAULT 0,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    tx_hash TEXT,
     processed_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS oauth_states (
+    state TEXT PRIMARY KEY,
+    wallet TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    used INTEGER NOT NULL DEFAULT 0
   );
   CREATE TABLE IF NOT EXISTS verifications (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -180,20 +193,30 @@ app.post("/webhook/github", async (req: any, res: Response) => {
     const repoFullName: string = payload.repository?.full_name;
     const runId: number = payload.workflow_run?.id;
     const deliveryId = req.header("x-github-delivery");
-
+    if (!deliveryId) {
+      return res.status(400).json({ error: "Missing required X-GitHub-Delivery header" });
+    }
     if (!repoFullName || !runId) {
       return res.status(400).json({ error: "Missing repo or runId in workflow_run" });
     }
 
-    if (deliveryId) {
-      const claim = sqlite
-        .prepare(
-          "INSERT OR IGNORE INTO deliveries (delivery_id, bounty_id, state, processed_at) VALUES (?, ?, ?, ?)"
-        )
-        .run(deliveryId, "", "Processing", new Date().toISOString());
-      if (claim.changes === 0) {
-        return res.status(200).json({ deduplicated: true, deliveryId });
-      }
+    const nowSec = Math.floor(Date.now() / 1000);
+    const leaseExpiresAt = nowSec + 120;
+    const claim = sqlite
+      .prepare(
+        `INSERT INTO deliveries (delivery_id, bounty_id, state, lease_expires_at, attempts, processed_at)
+         VALUES (?, '', 'Processing', ?, 1, ?)
+         ON CONFLICT(delivery_id) DO UPDATE SET
+           state = 'Processing',
+           lease_expires_at = excluded.lease_expires_at,
+           attempts = deliveries.attempts + 1,
+           processed_at = excluded.processed_at
+         WHERE deliveries.state = 'Retryable'
+            OR (deliveries.state = 'Processing' AND deliveries.lease_expires_at < ?)`
+      )
+      .run(deliveryId, leaseExpiresAt, new Date().toISOString(), nowSec);
+    if (claim.changes === 0) {
+      return res.status(200).json({ deduplicated: true, deliveryId });
     }
 
     // Independent GitHub API verification
@@ -387,23 +410,83 @@ app.post("/webhook/github", async (req: any, res: Response) => {
   }
 });
 
-app.post("/api/identity/challenge", (req: Request, res: Response) => {
-  const { wallet, githubUsername } = req.body || {};
-  if (!wallet || !githubUsername) {
-    return res.status(400).json({ error: "wallet and githubUsername are required" });
+app.get("/api/identity/github/start", (req: Request, res: Response) => {
+  const wallet = String(req.query.wallet || "").toLowerCase();
+  if (!wallet || !wallet.startsWith("0x")) {
+    return res.status(400).json({ error: "Valid wallet query param required" });
   }
-  const nonce = crypto.randomBytes(16).toString("hex");
-  const issuedAt = Math.floor(Date.now() / 1000);
-  const expiresAt = issuedAt + 600;
-  const message = `BountyEscrow GitHub Link\nChain ID: ${CHAIN_ID}\nWallet: ${wallet.toLowerCase()}\nGitHub: ${githubUsername}\nNonce: ${nonce}\nIssued: ${issuedAt}\nExpires: ${expiresAt}`;
-
+  if (!GITHUB_OAUTH_CLIENT_ID) {
+    return res.status(503).json({ error: "GITHUB_OAUTH_CLIENT_ID not configured" });
+  }
+  const state = crypto.randomBytes(16).toString("hex");
+  const expiresAt = Math.floor(Date.now() / 1000) + 600;
   sqlite
-    .prepare(
-      "INSERT INTO identity_challenges (nonce, wallet, github_username, message, expires_at, used) VALUES (?, ?, ?, ?, ?, 0)"
-    )
-    .run(nonce, wallet.toLowerCase(), githubUsername, message, expiresAt);
+    .prepare("INSERT INTO oauth_states (state, wallet, expires_at, used) VALUES (?, ?, ?, 0)")
+    .run(state, wallet, expiresAt);
 
-  return res.json({ nonce, message, expiresAt });
+  const url = `https://github.com/login/oauth/authorize?client_id=${encodeURIComponent(
+    GITHUB_OAUTH_CLIENT_ID
+  )}&state=${encodeURIComponent(state)}&scope=read:user`;
+  return res.redirect(url);
+});
+
+app.get("/api/identity/github/callback", async (req: Request, res: Response) => {
+  try {
+    const code = String(req.query.code || "");
+    const state = String(req.query.state || "");
+    if (!code || !state) {
+      return res.status(400).json({ error: "Missing code or state" });
+    }
+    const nowSec = Math.floor(Date.now() / 1000);
+    const consumed = sqlite
+      .prepare("UPDATE oauth_states SET used = 1 WHERE state = ? AND used = 0 AND expires_at >= ?")
+      .run(state, nowSec);
+    if (consumed.changes === 0) {
+      return res.status(401).json({ error: "Invalid, used, or expired OAuth state" });
+    }
+    const row: any = sqlite.prepare("SELECT wallet FROM oauth_states WHERE state = ?").get(state);
+
+    const tokenRes = await fetch("https://github.com/login/oauth/access_token", {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        client_id: GITHUB_OAUTH_CLIENT_ID,
+        client_secret: GITHUB_OAUTH_CLIENT_SECRET,
+        code,
+      }),
+    });
+    const tokenJson: any = await tokenRes.json();
+    if (!tokenJson.access_token) {
+      return res.status(401).json({ error: "GitHub OAuth token exchange failed" });
+    }
+
+    const userRes = await fetch("https://api.github.com/user", {
+      headers: {
+        Authorization: `Bearer ${tokenJson.access_token}`,
+        Accept: "application/vnd.github+json",
+        "User-Agent": "BountyEscrow-Verifier",
+      },
+    });
+    const userJson: any = await userRes.json();
+    if (!userJson?.login) {
+      return res.status(401).json({ error: "Failed to fetch authenticated GitHub user" });
+    }
+
+    const nonce = crypto.randomBytes(16).toString("hex");
+    const issuedAt = Math.floor(Date.now() / 1000);
+    const expiresAt = issuedAt + 600;
+    const message = `BountyEscrow GitHub Link\nDomain: ${APP_DOMAIN}\nChain ID: ${CHAIN_ID}\nWallet: ${row.wallet}\nGitHub: ${userJson.login}\nNonce: ${nonce}\nIssued: ${issuedAt}\nExpires: ${expiresAt}`;
+
+    sqlite
+      .prepare(
+        "INSERT INTO identity_challenges (nonce, wallet, github_username, message, expires_at, used) VALUES (?, ?, ?, ?, ?, 0)"
+      )
+      .run(nonce, row.wallet, userJson.login, message, expiresAt);
+
+    return res.json({ nonce, message, expiresAt, githubUsername: userJson.login, wallet: row.wallet });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
 });
 
 app.post("/api/identity/verify", async (req: Request, res: Response) => {
