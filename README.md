@@ -36,7 +36,7 @@ stateDiagram-v2
 ---
 
 ## Project Structure
-- `contracts/` — `BountyEscrow.sol`, `MockTUSD8.sol`, Hardhat deployment & test suite (`5 passing`).
+- `contracts/` — `BountyEscrow.sol`, `MockTUSD8.sol`, Hardhat deployment & test suite (`9 passing`).
 - `verifier/` — Express + `viem` GitHub Actions webhook & API verifier service.
 - `frontend/` — React + Vite + `viem` web interface.
 
@@ -53,10 +53,10 @@ npx hardhat test
 
 Deploy to **Aevum Testnet**:
 ```bash
-export AEVUM_RPC_URL="https://rpc-aevum.qday.io"
-export AEVUM_CHAIN_ID=4401
+export AEVUM_RPC_URL="https://rpc-test.qday.info"
+export AEVUM_CHAIN_ID=44005
 export DEPLOYER_PRIVATE_KEY="0x..."
-export TUSD8_ADDRESS="0x..."
+export TUSD8_ADDRESS="0x456569838f1d43009A91ebA4263147Afd7233483"
 npx hardhat run scripts/deploy.ts --network aevum
 ```
 

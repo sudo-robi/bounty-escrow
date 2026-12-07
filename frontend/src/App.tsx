@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   createPublicClient,
   createWalletClient,
   custom,
+  decodeEventLog,
   formatUnits,
   http,
   keccak256,
@@ -35,6 +36,21 @@ export default function App() {
   const [commitSha, setCommitSha] = useState("abc123def456");
 
   const publicClient = createPublicClient({ transport: http(DEFAULT_RPC) });
+
+  useEffect(() => {
+    const eth = (window as any).ethereum;
+    if (!eth?.on) return;
+    const onAccountsChanged = (accounts: string[]) => {
+      setAccount((accounts[0] as `0x${string}`) || null);
+    };
+    const onChainChanged = () => window.location.reload();
+    eth.on("accountsChanged", onAccountsChanged);
+    eth.on("chainChanged", onChainChanged);
+    return () => {
+      eth.removeListener?.("accountsChanged", onAccountsChanged);
+      eth.removeListener?.("chainChanged", onChainChanged);
+    };
+  }, []);
 
   async function connectWallet() {
     const eth = (window as any).ethereum;
@@ -107,14 +123,24 @@ export default function App() {
         functionName: "createBounty",
         args: [repoHash, expiry, challengeWindow, arbitratorAddr as `0x${string}`, title],
       });
-      await publicClient.waitForTransactionReceipt({ hash: tx1 });
-
-      const nextId = await publicClient.readContract({
-        address: escrowAddress as `0x${string}`,
-        abi: ESCROW_ABI,
-        functionName: "nextBountyId",
-      });
-      const id = nextId - 1n;
+      const receipt1 = await publicClient.waitForTransactionReceipt({ hash: tx1 });
+      let id: bigint | null = null;
+      for (const log of receipt1.logs) {
+        try {
+          const decoded = decodeEventLog({
+            abi: ESCROW_ABI,
+            data: log.data,
+            topics: log.topics,
+          });
+          if (decoded.eventName === "BountyCreated") {
+            id = (decoded.args as any).bountyId as bigint;
+            break;
+          }
+        } catch {
+          // ignore unrelated logs
+        }
+      }
+      if (id === null) throw new Error("BountyCreated event not found in receipt");
       setBountyIdInput(id.toString());
 
       setStatus("Approving tUSD8...");

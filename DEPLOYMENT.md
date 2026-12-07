@@ -29,10 +29,10 @@ cd contracts
 npm install
 npx hardhat test
 
-export AEVUM_RPC_URL="https://rpc-aevum.qday.io"
-export AEVUM_CHAIN_ID=4401
+export AEVUM_RPC_URL="https://rpc-test.qday.info"
+export AEVUM_CHAIN_ID=44005
 export DEPLOYER_PRIVATE_KEY="0xYOUR_PRIVATE_KEY"
-export TUSD8_ADDRESS="0xAevum_tUSD8_Address"
+export TUSD8_ADDRESS="0x456569838f1d43009A91ebA4263147Afd7233483"
 
 npx hardhat run scripts/deploy.ts --network aevum
 ```
