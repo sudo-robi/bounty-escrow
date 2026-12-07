@@ -1,4 +1,6 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import express, { Request, Response } from "express";
 import dotenv from "dotenv";
 import {
@@ -24,7 +26,39 @@ const GITHUB_TOKEN = process.env.GITHUB_TOKEN || "";
 const ESCROW_ABI = parseAbi([
   "function submitVerification(uint256 bountyId, uint256 prNumber, string commitSha, bytes32 evidenceHash, bool passed, uint256 payoutAmount) external",
   "function getBounty(uint256 bountyId) external view returns ((uint256 id, address creator, address contributor, address arbitrator, uint256 amount, uint256 payoutAmount, uint256 bountyExpiry, uint256 challengeWindow, uint256 challengeDeadline, bytes32 repoHash, string title, uint8 state, (address verifier, uint256 maxPayout, uint256 expiry, bool revoked) policy, (bytes32 repoHash, uint256 prNumber, string commitSha, bytes32 evidenceHash, bool passed, uint256 verifiedAt) latestEvidence))",
+  "function getBounties(uint256 offset, uint256 limit) external view returns ((uint256 id, address creator, address contributor, address arbitrator, uint256 amount, uint256 payoutAmount, uint256 bountyExpiry, uint256 challengeWindow, uint256 challengeDeadline, bytes32 repoHash, string title, uint8 state, (address verifier, uint256 maxPayout, uint256 expiry, bool revoked) policy, (bytes32 repoHash, uint256 prNumber, string commitSha, bytes32 evidenceHash, bool passed, uint256 verifiedAt) latestEvidence)[])",
+  "function collectedFees() external view returns (uint256)",
+  "function feeBps() external view returns (uint256)",
+  "function feeRecipient() external view returns (address)",
 ]);
+
+interface DbState {
+  deliveries: Record<string, { processedAt: string; bountyId: string }>;
+  verifications: Array<{
+    bountyId: string;
+    repo: string;
+    prNumber: number;
+    commitSha: string;
+    evidenceHash: string;
+    passed: boolean;
+    txHash: string;
+    timestamp: string;
+  }>;
+}
+
+const DB_PATH = path.resolve(process.cwd(), "data/db.json");
+
+function loadDb(): DbState {
+  if (!fs.existsSync(DB_PATH)) {
+    return { deliveries: {}, verifications: [] };
+  }
+  return JSON.parse(fs.readFileSync(DB_PATH, "utf8"));
+}
+
+function saveDb(db: DbState) {
+  fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+  fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2));
+}
 
 function verifyGitHubSignature(
   rawBody: Buffer,
@@ -58,6 +92,12 @@ async function fetchGitHubJson(url: string): Promise<any> {
 }
 
 const app = express();
+
+app.use((_req, res, next) => {
+  res.header("Access-Control-Allow-Origin", "*");
+  res.header("Access-Control-Allow-Headers", "Content-Type");
+  next();
+});
 
 // Capture raw body for HMAC-SHA256 verification
 app.use(
@@ -189,6 +229,71 @@ app.post("/webhook/github", async (req: any, res: Response) => {
   } catch (err: any) {
     console.error("Webhook error:", err);
     return res.status(500).json({ error: err.message || "Internal error" });
+  }
+});
+
+app.get("/api/bounties", async (_req: Request, res: Response) => {
+  try {
+    if (!ESCROW_ADDRESS) {
+      return res.status(500).json({ error: "ESCROW_ADDRESS not configured" });
+    }
+    const publicClient = createPublicClient({ transport: http(RPC_URL) });
+    const bounties: any = await publicClient.readContract({
+      address: ESCROW_ADDRESS,
+      abi: ESCROW_ABI,
+      functionName: "getBounties",
+      args: [0n, 100n],
+    });
+    const serialized = bounties.map((b: any) => ({
+      ...b,
+      id: b.id.toString(),
+      amount: b.amount.toString(),
+      payoutAmount: b.payoutAmount.toString(),
+      bountyExpiry: b.bountyExpiry.toString(),
+      challengeWindow: b.challengeWindow.toString(),
+      challengeDeadline: b.challengeDeadline.toString(),
+      policy: {
+        ...b.policy,
+        maxPayout: b.policy.maxPayout.toString(),
+        expiry: b.policy.expiry.toString(),
+      },
+      latestEvidence: {
+        ...b.latestEvidence,
+        prNumber: b.latestEvidence.prNumber.toString(),
+        verifiedAt: b.latestEvidence.verifiedAt.toString(),
+      },
+    }));
+    return res.json({ bounties: serialized });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/admin/stats", async (_req: Request, res: Response) => {
+  try {
+    const db = loadDb();
+    if (!ESCROW_ADDRESS) {
+      return res.json({
+        collectedFees: "0",
+        feeBps: "0",
+        feeRecipient: null,
+        recentVerifications: db.verifications.slice(-20).reverse(),
+      });
+    }
+    const publicClient = createPublicClient({ transport: http(RPC_URL) });
+    const [collectedFees, feeBps, feeRecipient] = await Promise.all([
+      publicClient.readContract({ address: ESCROW_ADDRESS, abi: ESCROW_ABI, functionName: "collectedFees" }),
+      publicClient.readContract({ address: ESCROW_ADDRESS, abi: ESCROW_ABI, functionName: "feeBps" }),
+      publicClient.readContract({ address: ESCROW_ADDRESS, abi: ESCROW_ABI, functionName: "feeRecipient" }),
+    ]);
+    return res.json({
+      collectedFees: collectedFees.toString(),
+      feeBps: feeBps.toString(),
+      feeRecipient,
+      recentVerifications: db.verifications.slice(-20).reverse(),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
   }
 });
 

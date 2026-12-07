@@ -9,8 +9,11 @@ describe("BountyEscrow", function () {
       await hre.viem.getWalletClients();
 
     const token = await hre.viem.deployContract("MockTUSD8");
+    const feeBps = 250n; // 2.5%
     const escrow = await hre.viem.deployContract("BountyEscrow", [
       token.address,
+      arbitrator.account.address,
+      feeBps,
     ]);
 
     const amount = parseUnits("500", 8); // 500 tUSD8
@@ -91,7 +94,14 @@ describe("BountyEscrow", function () {
     await escrow.write.finalizePayout([1n], { account: contributor.account });
 
     const bal = await token.read.balanceOf([contributor.account.address]);
-    expect(bal).to.equal(amount);
+    const expectedFee = (amount * 250n) / 10_000n;
+    expect(bal).to.equal(amount - expectedFee);
+    expect(await escrow.read.collectedFees()).to.equal(expectedFee);
+
+    await escrow.write.withdrawFees({ account: arbitrator.account });
+    expect(await token.read.balanceOf([arbitrator.account.address])).to.equal(
+      expectedFee
+    );
 
     const bounty = await escrow.read.getBounty([1n]);
     expect(bounty.state).to.equal(6); // Paid

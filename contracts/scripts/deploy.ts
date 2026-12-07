@@ -17,8 +17,18 @@ async function main() {
     console.log("Using existing tUSD8 at:", tokenAddress);
   }
 
-  const escrow = await hre.viem.deployContract("BountyEscrow", [tokenAddress]);
+  const feeRecipient =
+    (process.env.FEE_RECIPIENT as `0x${string}` | undefined) ||
+    deployer.account.address;
+  const feeBps = BigInt(process.env.FEE_BPS || "250"); // 2.5% default
+
+  const escrow = await hre.viem.deployContract("BountyEscrow", [
+    tokenAddress,
+    feeRecipient,
+    feeBps,
+  ]);
   console.log("BountyEscrow deployed at:", escrow.address);
+  console.log("Fee recipient:", feeRecipient, "Fee BPS:", feeBps.toString());
 }
 
 main().catch((error) => {

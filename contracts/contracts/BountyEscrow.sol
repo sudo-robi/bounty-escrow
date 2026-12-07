@@ -62,6 +62,12 @@ contract BountyEscrow is ReentrancyGuard {
 
     IERC20 public immutable token;
     uint256 public nextBountyId = 1;
+    address public feeRecipient;
+    uint256 public feeBps; // e.g. 250 = 2.5%, max 1000 = 10%
+    uint256 public collectedFees;
+
+    uint256 public constant MAX_FEE_BPS = 1000;
+    uint256 public constant BPS_DENOMINATOR = 10_000;
 
     mapping(uint256 => Bounty) private _bounties;
     mapping(bytes32 => bool) public usedAttestations;
@@ -119,8 +125,11 @@ contract BountyEscrow is ReentrancyGuard {
         uint256 indexed bountyId,
         address indexed contributor,
         uint256 payoutAmount,
+        uint256 feeAmount,
         uint256 refundedRemainder
     );
+
+    event FeesWithdrawn(address indexed recipient, uint256 amount);
 
     event BountyDisputed(
         uint256 indexed bountyId,
@@ -153,10 +162,16 @@ contract BountyEscrow is ReentrancyGuard {
     error ChallengeWindowActive(uint256 deadline);
     error ChallengeWindowElapsed(uint256 deadline);
     error BountyNotExpired(uint256 expiry);
+    error InvalidFeeBps(uint256 feeBps);
 
-    constructor(address _token) {
-        if (_token == address(0)) revert InvalidAddress();
+    constructor(address _token, address _feeRecipient, uint256 _feeBps) {
+        if (_token == address(0) || _feeRecipient == address(0)) {
+            revert InvalidAddress();
+        }
+        if (_feeBps > MAX_FEE_BPS) revert InvalidFeeBps(_feeBps);
         token = IERC20(_token);
+        feeRecipient = _feeRecipient;
+        feeBps = _feeBps;
     }
 
     /**
@@ -363,17 +378,38 @@ contract BountyEscrow is ReentrancyGuard {
         if (msg.sender != b.creator && block.timestamp < b.challengeDeadline) {
             revert ChallengeWindowActive(b.challengeDeadline);
         }
+        _settlePayout(b);
+    }
 
-        uint256 payout = b.payoutAmount;
-        uint256 remainder = b.amount - payout;
+    /**
+     * @notice Creator explicitly approves and pays out immediately, bypassing remaining challenge window.
+     */
+    function approveAndPay(uint256 bountyId) external nonReentrant {
+        Bounty storage b = _bounties[bountyId];
+        if (msg.sender != b.creator) revert Unauthorized();
+        if (b.state != BountyState.Approved) {
+            revert InvalidState(b.state, BountyState.Approved);
+        }
+        _settlePayout(b);
+    }
+
+    function _settlePayout(Bounty storage b) internal {
+        uint256 grossPayout = b.payoutAmount;
+        uint256 feeAmount = (grossPayout * feeBps) / BPS_DENOMINATOR;
+        uint256 netPayout = grossPayout - feeAmount;
+        uint256 remainder = b.amount - grossPayout;
+
         b.state = BountyState.Paid;
+        if (feeAmount > 0) {
+            collectedFees += feeAmount;
+        }
 
-        token.safeTransfer(b.contributor, payout);
+        token.safeTransfer(b.contributor, netPayout);
         if (remainder > 0) {
             token.safeTransfer(b.creator, remainder);
         }
 
-        emit BountyPaid(bountyId, b.contributor, payout, remainder);
+        emit BountyPaid(b.id, b.contributor, netPayout, feeAmount, remainder);
     }
 
     /**
@@ -456,8 +492,32 @@ contract BountyEscrow is ReentrancyGuard {
         emit BountyRefunded(bountyId, b.creator, refundAmount);
     }
 
+    function withdrawFees() external nonReentrant {
+        if (msg.sender != feeRecipient) revert Unauthorized();
+        uint256 amount = collectedFees;
+        if (amount == 0) revert InvalidAmount();
+        collectedFees = 0;
+        token.safeTransfer(feeRecipient, amount);
+        emit FeesWithdrawn(feeRecipient, amount);
+    }
+
     function getBounty(uint256 bountyId) external view returns (Bounty memory) {
         return _bounties[bountyId];
+    }
+
+    function getBounties(
+        uint256 offset,
+        uint256 limit
+    ) external view returns (Bounty[] memory items) {
+        uint256 total = nextBountyId - 1;
+        if (offset >= total) return new Bounty[](0);
+        uint256 end = offset + limit;
+        if (end > total) end = total;
+        uint256 count = end - offset;
+        items = new Bounty[](count);
+        for (uint256 i = 0; i < count; i++) {
+            items[i] = _bounties[offset + i + 1];
+        }
     }
 
     function _requireActiveVerifier(Bounty storage b) internal view {

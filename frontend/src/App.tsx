@@ -22,6 +22,8 @@ export default function App() {
   const [status, setStatus] = useState<string>("");
   const [bountyIdInput, setBountyIdInput] = useState<string>("1");
   const [bountyData, setBountyData] = useState<any>(null);
+  const [bounties, setBounties] = useState<any[]>([]);
+  const [collectedFees, setCollectedFees] = useState<string>("0");
 
   const [title, setTitle] = useState("Fix auth bypass in login");
   const [repo, setRepo] = useState("sudo-robi/bounty-escrow-demo");
@@ -62,6 +64,21 @@ export default function App() {
         args: [BigInt(bountyIdInput)],
       });
       setBountyData(data);
+      const [list, fees] = await Promise.all([
+        publicClient.readContract({
+          address: escrowAddress as `0x${string}`,
+          abi: ESCROW_ABI,
+          functionName: "getBounties",
+          args: [0n, 50n],
+        }),
+        publicClient.readContract({
+          address: escrowAddress as `0x${string}`,
+          abi: ESCROW_ABI,
+          functionName: "collectedFees",
+        }),
+      ]);
+      setBounties(list as any[]);
+      setCollectedFees(formatUnits(fees as bigint, 8));
       setStatus(`Loaded bounty #${bountyIdInput}`);
     } catch (e: any) {
       setStatus(`Load error: ${e.shortMessage || e.message}`);
@@ -185,6 +202,60 @@ export default function App() {
     }
   }
 
+  async function handleApproveAndPay() {
+    try {
+      const wc = getWalletClient();
+      const tx = await wc.writeContract({
+        chain: null,
+        address: escrowAddress as `0x${string}`,
+        abi: ESCROW_ABI,
+        functionName: "approveAndPay",
+        args: [BigInt(bountyIdInput)],
+      });
+      await publicClient.waitForTransactionReceipt({ hash: tx });
+      setStatus(`Approved & paid immediately — tx: ${tx}`);
+      await loadBounty();
+    } catch (e: any) {
+      setStatus(`Error: ${e.shortMessage || e.message}`);
+    }
+  }
+
+  async function handleDispute() {
+    try {
+      const wc = getWalletClient();
+      const tx = await wc.writeContract({
+        chain: null,
+        address: escrowAddress as `0x${string}`,
+        abi: ESCROW_ABI,
+        functionName: "disputeBounty",
+        args: [BigInt(bountyIdInput), keccak256(toHex("human-dispute"))],
+      });
+      await publicClient.waitForTransactionReceipt({ hash: tx });
+      setStatus(`Dispute opened — tx: ${tx}`);
+      await loadBounty();
+    } catch (e: any) {
+      setStatus(`Error: ${e.shortMessage || e.message}`);
+    }
+  }
+
+  async function handleClaimRefund() {
+    try {
+      const wc = getWalletClient();
+      const tx = await wc.writeContract({
+        chain: null,
+        address: escrowAddress as `0x${string}`,
+        abi: ESCROW_ABI,
+        functionName: "claimRefund",
+        args: [BigInt(bountyIdInput)],
+      });
+      await publicClient.waitForTransactionReceipt({ hash: tx });
+      setStatus(`Refund claimed — tx: ${tx}`);
+      await loadBounty();
+    } catch (e: any) {
+      setStatus(`Error: ${e.shortMessage || e.message}`);
+    }
+  }
+
   return (
     <div style={{ maxWidth: 920, margin: "0 auto", padding: 24 }}>
       <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
@@ -223,11 +294,14 @@ export default function App() {
 
       <section style={cardStyle}>
         <h3 style={{ marginTop: 0 }}>2. Inspect &amp; Manage Bounty</h3>
-        <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
-          <input placeholder="Bounty ID" value={bountyIdInput} onChange={(e) => setBountyIdInput(e.target.value)} style={{ ...inputStyle, width: 120 }} />
+        <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
+          <input placeholder="Bounty ID" value={bountyIdInput} onChange={(e) => setBountyIdInput(e.target.value)} style={{ ...inputStyle, width: 100 }} />
           <button onClick={loadBounty} style={btnStyle}>Load Bounty</button>
+          <button onClick={handleApproveAndPay} style={{ ...btnStyle, background: "#238636" }}>Approve &amp; Pay Now</button>
+          <button onClick={handleFinalize} style={{ ...btnStyle, background: "#2ea043" }}>Finalize Payout</button>
+          <button onClick={handleDispute} style={{ ...btnStyle, background: "#d29922" }}>Dispute</button>
           <button onClick={handleRevokeVerifier} style={{ ...btnStyle, background: "#da3633" }}>Revoke Verifier</button>
-          <button onClick={handleFinalize} style={{ ...btnStyle, background: "#238636" }}>Finalize Payout</button>
+          <button onClick={handleClaimRefund} style={{ ...btnStyle, background: "#6e7681" }}>Claim Refund</button>
         </div>
 
         <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
@@ -246,6 +320,20 @@ export default function App() {
           </div>
         )}
       </section>
+
+      {bounties.length > 0 && (
+        <section style={cardStyle}>
+          <h3 style={{ marginTop: 0 }}>3. On-Chain Bounties ({bounties.length}) · Collected Fees: {collectedFees} tUSD8</h3>
+          <div style={{ display: "grid", gap: 8 }}>
+            {bounties.map((b: any) => (
+              <div key={b.id.toString()} style={{ display: "flex", justifyContent: "space-between", background: "#0d1117", padding: 10, borderRadius: 6, fontSize: 13 }}>
+                <span>#{b.id.toString()} — {b.title}</span>
+                <span>{formatUnits(b.amount, 8)} tUSD8 · <strong style={{ color: "#58a6ff" }}>{STATE_LABELS[b.state]}</strong></span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {status && (
         <div style={{ padding: 12, background: "#161b22", border: "1px solid #30363d", borderRadius: 8, fontSize: 13 }}>
