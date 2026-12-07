@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+import { privateKeyToAccount } from "viem/accounts";
+import { verifyMessage } from "viem";
 
 function verifyGitHubSignature(
   rawBody: Buffer,
@@ -75,4 +77,18 @@ test("SQLite atomic delivery deduplication prevents concurrent replays", () => {
   const second = stmt.run("deliv-123", "1", "Processing", new Date().toISOString());
   assert.equal(first.changes, 1);
   assert.equal(second.changes, 0);
+});
+
+test("GitHub-to-wallet signature binding rejects wrong wallet and accepts valid signature", async () => {
+  const account = privateKeyToAccount(
+    "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
+  );
+  const other = privateKeyToAccount(
+    "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d"
+  );
+  const message = `BountyEscrow GitHub Link\nChain ID: 44005\nWallet: ${account.address.toLowerCase()}\nGitHub: MennyMo\nNonce: abc123`;
+  const sig = await account.signMessage({ message });
+
+  assert.equal(await verifyMessage({ address: account.address, message, signature: sig }), true);
+  assert.equal(await verifyMessage({ address: other.address, message, signature: sig }), false);
 });

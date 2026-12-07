@@ -11,6 +11,7 @@ import {
   keccak256,
   toHex,
   parseAbi,
+  verifyMessage,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 
@@ -68,6 +69,19 @@ sqlite.exec(`
     state TEXT NOT NULL,
     block_number TEXT,
     timestamp TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS identity_challenges (
+    nonce TEXT PRIMARY KEY,
+    wallet TEXT NOT NULL,
+    github_username TEXT NOT NULL,
+    message TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    used INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE IF NOT EXISTS identity_links (
+    wallet TEXT PRIMARY KEY,
+    github_username TEXT NOT NULL UNIQUE,
+    linked_at TEXT NOT NULL
   );
 `);
 
@@ -219,6 +233,20 @@ app.post("/webhook/github", async (req: any, res: Response) => {
       });
     }
     const prNumber = Number(matched.submission.prNumber);
+
+    // Fetch PR details to verify actual PR author against linked contributor wallet
+    const prDetails = await fetchGitHubJson(
+      `https://api.github.com/repos/${repoFullName}/pulls/${prNumber}`
+    );
+    const prAuthor: string | undefined = prDetails?.user?.login;
+    const linked: any = sqlite
+      .prepare("SELECT github_username FROM identity_links WHERE wallet = ?")
+      .get(String(matched.contributor).toLowerCase());
+    if (!prAuthor || !linked || linked.github_username.toLowerCase() !== prAuthor.toLowerCase()) {
+      return res.status(403).json({
+        error: "PR author is not cryptographically linked to the bounty contributor wallet",
+      });
+    }
     const prFiles: any[] = [];
     for (let page = 1; ; page++) {
       const batch = await fetchGitHubJson(
@@ -356,6 +384,60 @@ app.post("/webhook/github", async (req: any, res: Response) => {
   } catch (err: any) {
     console.error("Webhook error:", err);
     return res.status(500).json({ error: err.message || "Internal error" });
+  }
+});
+
+app.post("/api/identity/challenge", (req: Request, res: Response) => {
+  const { wallet, githubUsername } = req.body || {};
+  if (!wallet || !githubUsername) {
+    return res.status(400).json({ error: "wallet and githubUsername are required" });
+  }
+  const nonce = crypto.randomBytes(16).toString("hex");
+  const issuedAt = Math.floor(Date.now() / 1000);
+  const expiresAt = issuedAt + 600;
+  const message = `BountyEscrow GitHub Link\nChain ID: ${CHAIN_ID}\nWallet: ${wallet.toLowerCase()}\nGitHub: ${githubUsername}\nNonce: ${nonce}\nIssued: ${issuedAt}\nExpires: ${expiresAt}`;
+
+  sqlite
+    .prepare(
+      "INSERT INTO identity_challenges (nonce, wallet, github_username, message, expires_at, used) VALUES (?, ?, ?, ?, ?, 0)"
+    )
+    .run(nonce, wallet.toLowerCase(), githubUsername, message, expiresAt);
+
+  return res.json({ nonce, message, expiresAt });
+});
+
+app.post("/api/identity/verify", async (req: Request, res: Response) => {
+  try {
+    const { nonce, signature } = req.body || {};
+    if (!nonce || !signature) {
+      return res.status(400).json({ error: "nonce and signature are required" });
+    }
+    const row: any = sqlite
+      .prepare("SELECT * FROM identity_challenges WHERE nonce = ?")
+      .get(nonce);
+    if (!row) return res.status(404).json({ error: "Challenge not found" });
+    if (row.used) return res.status(409).json({ error: "Challenge already used" });
+    if (Math.floor(Date.now() / 1000) > row.expires_at) {
+      return res.status(410).json({ error: "Challenge expired" });
+    }
+
+    const valid = await verifyMessage({
+      address: row.wallet as `0x${string}`,
+      message: row.message,
+      signature: signature as `0x${string}`,
+    });
+    if (!valid) return res.status(401).json({ error: "Invalid signature" });
+
+    sqlite.prepare("UPDATE identity_challenges SET used = 1 WHERE nonce = ?").run(nonce);
+    sqlite
+      .prepare(
+        "INSERT OR REPLACE INTO identity_links (wallet, github_username, linked_at) VALUES (?, ?, ?)"
+      )
+      .run(row.wallet, row.github_username, new Date().toISOString());
+
+    return res.json({ linked: true, wallet: row.wallet, githubUsername: row.github_username });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
   }
 });
 
